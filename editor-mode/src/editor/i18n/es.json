@@ -3111,5 +3111,14 @@
  "C'è già un video in preparazione: aspetta che finisca, poi chiedi il prossimo.": "Ya hay un vídeo en preparación: espera a que termine y luego pide el siguiente.",
  "Hai fatto {n} video nell'ultima ora: il prossimo si può chiedere tra poco.": "Has hecho {n} vídeos en la última hora: podrás pedir el siguiente dentro de poco.",
  "Questo video ora non si può fare: il suo prezzo in crediti è sotto il costo del servizio video. L'amministratore è avvisato.": "Este vídeo no se puede hacer ahora: su precio en créditos está por debajo del coste del servicio de vídeo. El administrador está avisado.",
- "Questa redazione non ha un cliente: è tua, i video sono senza limite e non consumano crediti (il limite si imposta in Amministrazione › Redazioni › Video social al mese, 0: solo a crediti). Le redazioni dei clienti senza un numero pagano i video in crediti. Il costo reale di ogni video resta nei consumi del modello.": "Esta redacción no tiene cliente: es tuya, los vídeos son ilimitados y no consumen créditos (el límite se fija en Administración › Redacciones › Vídeos sociales al mes, 0: solo con créditos). Las redacciones de clientes sin número pagan los vídeos en créditos. El coste real de cada vídeo queda en el consumo del modelo."
+ "Questa redazione non ha un cliente: è tua, i video sono senza limite e non consumano crediti (il limite si imposta in Amministrazione › Redazioni › Video social al mese, 0: solo a crediti). Le redazioni dei clienti senza un numero pagano i video in crediti. Il costo reale di ogni video resta nei consumi del modello.": "Esta redacción no tiene cliente: es tuya, los vídeos son ilimitados y no consumen créditos (el límite se fija en Administración › Redacciones › Vídeos sociales al mes, 0: solo con créditos). Las redacciones de clientes sin número pagan los vídeos en créditos. El coste real de cada vídeo queda en el consumo del modelo.",
+ "Chi la decide": "Quién la decide",
+ "Fissa al {p}%": "Fijar en {p} %",
+ "La priorità moltiplica il massimo per rubrica di «Come scrive il sito»: con 12 articoli al giorno e massimo 25%, una rubrica al 100% ha fino a 3 articoli, al 200% fino a 6, al 25% uno. Una priorità fissata da te resta finché non la ridai alla redazione.": "La prioridad multiplica el máximo por sección de «Cómo escribe el sitio»: con 12 artículos al día y un máximo del 25 %, una sección al 100 % tiene hasta 3 artículos, al 200 % hasta 6, al 25 % uno. Una prioridad que fijas se mantiene hasta que se la devuelves a la redacción.",
+ "La redazione ({p}%)": "La redacción ({p} %)",
+ "Priorità di {name}": "Prioridad de {name}",
+ "Rubrica «{name}»: la priorità torna a deciderla la redazione.": "Sección «{name}»: la prioridad vuelve a decidirla la redacción.",
+ "Rubrica «{name}»: priorità fissata al {p}%, il lunedì non la cambia più.": "Sección «{name}»: prioridad fijada en {p} %, los lunes ya no la cambian.",
+ "Uguale alle altre (100%)": "Igual que las demás (100 %)",
+ "fissata da te": "fijada por ti"
 }

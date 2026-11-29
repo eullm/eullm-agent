@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.39.9
+
+### Added
+
+- **Priorità delle rubriche decise da te** (Francesco, 29 novembre: "quelle
+  percentuali si devono poter modificare"). In Sito e profilo › Rubriche
+  decise dalla redazione ogni rubrica ha una scelta: lasciarla alla
+  redazione (il ricalcolo del lunedì dalle notizie della settimana) oppure
+  fissarla al 25, 50, 75, 100, 150, 200, 300 o 400%. Una priorità fissata
+  non la cambiano il lunedì, «Annulla l'ultimo cambio» né «Spegni», finché
+  non la ridai alla redazione. Su aitoday.it, per esempio, Intelligenza
+  artificiale era scesa al 25% (un articolo al giorno su 12): fissata al
+  200% può averne fino a 6. La pagina spiega come la priorità moltiplica il
+  massimo per rubrica.
+
 ## 0.39.8
 
 ### Fixed

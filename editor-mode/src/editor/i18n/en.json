@@ -3111,5 +3111,14 @@
  "C'è già un video in preparazione: aspetta che finisca, poi chiedi il prossimo.": "A video is already being made: wait for it to finish, then ask for the next one.",
  "Hai fatto {n} video nell'ultima ora: il prossimo si può chiedere tra poco.": "You made {n} videos in the last hour: you can ask for the next one shortly.",
  "Questo video ora non si può fare: il suo prezzo in crediti è sotto il costo del servizio video. L'amministratore è avvisato.": "This video cannot be made right now: its price in credits is below the cost of the video service. The administrator has been told.",
- "Questa redazione non ha un cliente: è tua, i video sono senza limite e non consumano crediti (il limite si imposta in Amministrazione › Redazioni › Video social al mese, 0: solo a crediti). Le redazioni dei clienti senza un numero pagano i video in crediti. Il costo reale di ogni video resta nei consumi del modello.": "This newsroom has no customer: it is yours, videos are unlimited and use no credits (set the limit in Administration › Newsrooms › Social videos per month, 0: credits only). Customers' newsrooms without a number pay for videos in credits. The real cost of each video stays in the model usage."
+ "Questa redazione non ha un cliente: è tua, i video sono senza limite e non consumano crediti (il limite si imposta in Amministrazione › Redazioni › Video social al mese, 0: solo a crediti). Le redazioni dei clienti senza un numero pagano i video in crediti. Il costo reale di ogni video resta nei consumi del modello.": "This newsroom has no customer: it is yours, videos are unlimited and use no credits (set the limit in Administration › Newsrooms › Social videos per month, 0: credits only). Customers' newsrooms without a number pay for videos in credits. The real cost of each video stays in the model usage.",
+ "Chi la decide": "Who decides it",
+ "Fissa al {p}%": "Set to {p}%",
+ "La priorità moltiplica il massimo per rubrica di «Come scrive il sito»: con 12 articoli al giorno e massimo 25%, una rubrica al 100% ha fino a 3 articoli, al 200% fino a 6, al 25% uno. Una priorità fissata da te resta finché non la ridai alla redazione.": "The priority multiplies the maximum per section set in \"How the site writes\": with 12 articles a day and a 25% maximum, a section at 100% gets up to 3 articles, at 200% up to 6, at 25% one. A priority you set stays until you give it back to the newsroom.",
+ "La redazione ({p}%)": "The newsroom ({p}%)",
+ "Priorità di {name}": "Priority of {name}",
+ "Rubrica «{name}»: la priorità torna a deciderla la redazione.": "Section \"{name}\": the newsroom decides its priority again.",
+ "Rubrica «{name}»: priorità fissata al {p}%, il lunedì non la cambia più.": "Section \"{name}\": priority set to {p}%, Mondays no longer change it.",
+ "Uguale alle altre (100%)": "Same as the others (100%)",
+ "fissata da te": "set by you"
 }

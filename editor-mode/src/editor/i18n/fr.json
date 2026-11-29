@@ -3111,5 +3111,14 @@
  "C'è già un video in preparazione: aspetta che finisca, poi chiedi il prossimo.": "Une vidéo est déjà en préparation : attendez qu'elle soit terminée, puis demandez la suivante.",
  "Hai fatto {n} video nell'ultima ora: il prossimo si può chiedere tra poco.": "Vous avez fait {n} vidéos dans la dernière heure : vous pourrez demander la suivante d'ici peu.",
  "Questo video ora non si può fare: il suo prezzo in crediti è sotto il costo del servizio video. L'amministratore è avvisato.": "Cette vidéo ne peut pas être faite pour l'instant : son prix en crédits est inférieur au coût du service vidéo. L'administrateur est prévenu.",
- "Questa redazione non ha un cliente: è tua, i video sono senza limite e non consumano crediti (il limite si imposta in Amministrazione › Redazioni › Video social al mese, 0: solo a crediti). Le redazioni dei clienti senza un numero pagano i video in crediti. Il costo reale di ogni video resta nei consumi del modello.": "Cette rédaction n'a pas de client : elle est à vous, les vidéos sont illimitées et ne consomment pas de crédits (la limite se règle dans Administration › Rédactions › Vidéos sociales par mois, 0 : crédits uniquement). Les rédactions des clients sans nombre paient les vidéos en crédits. Le coût réel de chaque vidéo reste dans la consommation du modèle."
+ "Questa redazione non ha un cliente: è tua, i video sono senza limite e non consumano crediti (il limite si imposta in Amministrazione › Redazioni › Video social al mese, 0: solo a crediti). Le redazioni dei clienti senza un numero pagano i video in crediti. Il costo reale di ogni video resta nei consumi del modello.": "Cette rédaction n'a pas de client : elle est à vous, les vidéos sont illimitées et ne consomment pas de crédits (la limite se règle dans Administration › Rédactions › Vidéos sociales par mois, 0 : crédits uniquement). Les rédactions des clients sans nombre paient les vidéos en crédits. Le coût réel de chaque vidéo reste dans la consommation du modèle.",
+ "Chi la decide": "Qui la décide",
+ "Fissa al {p}%": "Fixer à {p} %",
+ "La priorità moltiplica il massimo per rubrica di «Come scrive il sito»: con 12 articoli al giorno e massimo 25%, una rubrica al 100% ha fino a 3 articoli, al 200% fino a 6, al 25% uno. Una priorità fissata da te resta finché non la ridai alla redazione.": "La priorité multiplie le maximum par rubrique de « Comment écrit le site » : avec 12 articles par jour et un maximum de 25 %, une rubrique à 100 % a jusqu'à 3 articles, à 200 % jusqu'à 6, à 25 % un seul. Une priorité que vous fixez reste jusqu'à ce que vous la rendiez à la rédaction.",
+ "La redazione ({p}%)": "La rédaction ({p} %)",
+ "Priorità di {name}": "Priorité de {name}",
+ "Rubrica «{name}»: la priorità torna a deciderla la redazione.": "Rubrique « {name} » : la rédaction décide de nouveau sa priorité.",
+ "Rubrica «{name}»: priorità fissata al {p}%, il lunedì non la cambia più.": "Rubrique « {name} » : priorité fixée à {p} %, le lundi ne la change plus.",
+ "Uguale alle altre (100%)": "Comme les autres (100 %)",
+ "fissata da te": "fixée par vous"
 }

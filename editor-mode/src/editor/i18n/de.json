@@ -3111,5 +3111,14 @@
  "C'è già un video in preparazione: aspetta che finisca, poi chiedi il prossimo.": "Es wird bereits ein Video erstellt: Warten Sie, bis es fertig ist, und fordern Sie dann das nächste an.",
  "Hai fatto {n} video nell'ultima ora: il prossimo si può chiedere tra poco.": "Sie haben in der letzten Stunde {n} Videos erstellt: Das nächste können Sie in Kürze anfordern.",
  "Questo video ora non si può fare: il suo prezzo in crediti è sotto il costo del servizio video. L'amministratore è avvisato.": "Dieses Video kann gerade nicht erstellt werden: Sein Preis in Credits liegt unter den Kosten des Videodienstes. Der Administrator ist informiert.",
- "Questa redazione non ha un cliente: è tua, i video sono senza limite e non consumano crediti (il limite si imposta in Amministrazione › Redazioni › Video social al mese, 0: solo a crediti). Le redazioni dei clienti senza un numero pagano i video in crediti. Il costo reale di ogni video resta nei consumi del modello.": "Diese Redaktion hat keinen Kunden: Sie gehört Ihnen, Videos sind unbegrenzt und verbrauchen keine Credits (das Limit legen Sie unter Verwaltung › Redaktionen › Social-Videos pro Monat fest, 0: nur mit Credits). Redaktionen von Kunden ohne Zahl bezahlen Videos mit Credits. Die echten Kosten jedes Videos stehen im Modellverbrauch."
+ "Questa redazione non ha un cliente: è tua, i video sono senza limite e non consumano crediti (il limite si imposta in Amministrazione › Redazioni › Video social al mese, 0: solo a crediti). Le redazioni dei clienti senza un numero pagano i video in crediti. Il costo reale di ogni video resta nei consumi del modello.": "Diese Redaktion hat keinen Kunden: Sie gehört Ihnen, Videos sind unbegrenzt und verbrauchen keine Credits (das Limit legen Sie unter Verwaltung › Redaktionen › Social-Videos pro Monat fest, 0: nur mit Credits). Redaktionen von Kunden ohne Zahl bezahlen Videos mit Credits. Die echten Kosten jedes Videos stehen im Modellverbrauch.",
+ "Chi la decide": "Wer entscheidet",
+ "Fissa al {p}%": "Fest auf {p} %",
+ "La priorità moltiplica il massimo per rubrica di «Come scrive il sito»: con 12 articoli al giorno e massimo 25%, una rubrica al 100% ha fino a 3 articoli, al 200% fino a 6, al 25% uno. Una priorità fissata da te resta finché non la ridai alla redazione.": "Die Priorität multipliziert das Maximum pro Rubrik aus „Wie die Website schreibt“: Bei 12 Artikeln am Tag und 25 % Maximum hat eine Rubrik mit 100 % bis zu 3 Artikel, mit 200 % bis zu 6, mit 25 % einen. Eine von dir festgelegte Priorität bleibt, bis du sie der Redaktion zurückgibst.",
+ "La redazione ({p}%)": "Die Redaktion ({p} %)",
+ "Priorità di {name}": "Priorität von {name}",
+ "Rubrica «{name}»: la priorità torna a deciderla la redazione.": "Rubrik „{name}“: Die Priorität entscheidet wieder die Redaktion.",
+ "Rubrica «{name}»: priorità fissata al {p}%, il lunedì non la cambia più.": "Rubrik „{name}“: Priorität fest auf {p} %, montags wird sie nicht mehr geändert.",
+ "Uguale alle altre (100%)": "Wie die anderen (100 %)",
+ "fissata da te": "von dir festgelegt"
 }

@@ -144,3 +144,38 @@ def test_the_monday_report_tells_the_change(db, tenant):
     settings = type("S", (), {"timezone": "Europe/Rome", "public_url": ""})()
     _, w, (subject, text_, html) = weekly.build(db, tenant, weekly.week_of(NOW), settings, store=False)
     assert w.sites[0].rubrics and "nuova rubrica «Spazio»" in text_ and "Mondo più spazio" in text_
+
+
+def test_the_owner_fixes_a_priority_and_monday_keeps_it(db, tenant):
+    """Francesco 2026-11-29: the percentages must be changeable by hand."""
+    site_id = site(db, tenant)
+    snapshots(db, tenant, TOPICS)
+    rubrics.review(db, tenant, site_id, Core(ANSWER), NOW)
+    assert rubrics.state(body(db, tenant, site_id))["weights"]["Tecnologia"] < 1
+    c = logged_in(db, tenant, "owner")
+    assert "Fissa al 200%" in c.get("/site?tab=auto").text
+    r = c.post(f"/ui/sites/{site_id}/rubrics", data={"action": "pin", "name": "tecnologia", "weight": "2.0"},
+               follow_redirects=False)
+    assert r.status_code == 303
+    b = body(db, tenant, site_id)
+    assert rubrics.state(b)["pinned"] == {"Tecnologia": 2.0}
+    assert ap.settings_of(b)["section_weights"]["Tecnologia"] == 2.0
+    assert "fissata da te" in c.get("/site?tab=auto").text
+    # A weight outside the choices, or an unknown rubric: refused.
+    with db.tenant(tenant) as s:
+        assert not rubrics.pin(s, site_id, "Tecnologia", 9.0)
+        assert not rubrics.pin(s, site_id, "Cucina", 1.0)
+    # Next Monday the newsroom does not touch it, nor does undo or "off".
+    rubrics.review(db, tenant, site_id, Core(ANSWER), NOW + timedelta(days=7))
+    b = body(db, tenant, site_id)
+    assert ap.settings_of(b)["section_weights"]["Tecnologia"] == 2.0
+    week2 = rubrics.monday(NOW + timedelta(days=7))
+    assert all(x["section"] != "Tecnologia" for e in rubrics.state(b)["log"] if e["week"] == week2 for x in e["changes"])
+    c.post(f"/ui/sites/{site_id}/rubrics", data={"action": "off"})
+    b = body(db, tenant, site_id)
+    assert ap.settings_of(b)["section_weights"] == {"Tecnologia": 2.0}
+    cfg = {**ap.settings_of(b), "per_day": 12}
+    assert ap.section_cap(cfg, "Tecnologia") == 6 and ap.section_cap(cfg, "Mondo") == 3
+    # Given back: the newsroom (or, off, the same weight for all) again.
+    c.post(f"/ui/sites/{site_id}/rubrics", data={"action": "pin", "name": "Tecnologia", "weight": "auto"})
+    assert ap.settings_of(body(db, tenant, site_id))["section_weights"] == {}

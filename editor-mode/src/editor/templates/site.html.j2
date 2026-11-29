@@ -151,19 +151,28 @@
 <section class="card pad" aria-labelledby="h-rubrics">
   <h2 id="h-rubrics">{{ _('Rubriche decise dalla redazione') }}</h2>
   <p class="hint">{{ _("Ogni lunedì la redazione guarda di cosa hanno parlato le notizie nella settimana (non gli articoli del sito) e dà più posti al giorno alle rubriche più calde, meno alle altre. Le tue rubriche non vengono mai tolte: al massimo scendono a un articolo al giorno e risalgono quando la notizia torna. Può aggiungere una rubrica a settimana, al massimo {n} in tutto, solo su un argomento in tendenza da almeno 3 giorni, dentro il contesto e mai sugli argomenti da non trattare.", n=3) }}</p>
-  {% if rb.on %}
   <table class="tbl" style="margin: 8px 0;">
-    <thead><tr><th>{{ _('Rubrica') }}</th><th>{{ _('Priorità questa settimana') }}</th><th></th></tr></thead>
+    <thead><tr><th>{{ _('Rubrica') }}</th><th>{{ _('Priorità questa settimana') }}</th><th>{{ _('Chi la decide') }}</th><th></th></tr></thead>
     <tbody>
     {% for r in rb.rows %}
       <tr>
         <td>{{ r.name }}{% if r.added %} <span class="chip">{{ _('aggiunta dalla redazione') }}</span>{% endif %}</td>
-        <td>{% if r.weight >= 1.5 %}{{ _('alta') }}{% elif r.weight <= 0.5 %}{{ _('bassa') }}{% else %}{{ _('normale') }}{% endif %} <span class="hint">({{ (r.weight * 100)|round|int }}%)</span></td>
+        <td>{% if r.weight >= 1.5 %}{{ _('alta') }}{% elif r.weight <= 0.5 %}{{ _('bassa') }}{% else %}{{ _('normale') }}{% endif %} <span class="hint">({{ (r.weight * 100)|round|int }}%)</span>{% if r.pinned is not none %} <span class="chip teal">{{ _('fissata da te') }}</span>{% endif %}</td>
+        <td><form class="inline" method="post" action="/ui/sites/{{ site.id }}/rubrics">
+          <input type="hidden" name="action" value="pin"><input type="hidden" name="name" value="{{ r.name }}">
+          <select name="weight" aria-label="{{ _('Priorità di {name}', name=r.name) }}" onchange="this.form.submit()">
+            <option value="auto"{% if r.pinned is none %} selected{% endif %}>{% if rb.on %}{{ _('La redazione ({p}%)', p=(r.auto * 100)|round|int) }}{% else %}{{ _('Uguale alle altre (100%)') }}{% endif %}</option>
+            {% for p in rb.pins %}<option value="{{ p }}"{% if r.pinned == p %} selected{% endif %}>{{ _('Fissa al {p}%', p=(p * 100)|round|int) }}</option>{% endfor %}
+          </select>
+          <noscript><button class="btn" type="submit">{{ _('Salva') }}</button></noscript>
+        </form></td>
         <td>{% if r.added %}<form class="inline" method="post" action="/ui/sites/{{ site.id }}/rubrics"><input type="hidden" name="name" value="{{ r.name }}"><button class="btn" type="submit" name="action" value="out">{{ _('Togli') }}</button></form>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
+  <p class="hint">{{ _('La priorità moltiplica il massimo per rubrica di «Come scrive il sito»: con 12 articoli al giorno e massimo 25%, una rubrica al 100% ha fino a 3 articoli, al 200% fino a 6, al 25% uno. Una priorità fissata da te resta finché non la ridai alla redazione.') }}</p>
+  {% if rb.on %}
   {% if not rb.week %}<p class="hint">{{ _('Non ha ancora deciso: la prima volta è lunedì. Fino ad allora tutte le rubriche pesano uguale.') }}</p>{% endif %}
   {% if rb.last %}
   <p class="hint">{{ _('Ultimo cambio, settimana del {date}:', date=rb.last.week) }}
