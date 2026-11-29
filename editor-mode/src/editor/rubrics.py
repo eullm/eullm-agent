@@ -20,12 +20,17 @@ The limits:
 - every change is in the Monday report and in the Automatic newsroom tab,
   where the owner undoes the last one, takes out a rubric the newsroom
   added (it does not come back) or switches all this off for the site;
-- on by default only with the automatic newsroom.
+- on by default only with the automatic newsroom;
+- the owner may fix the priority of any rubric (Francesco 2026-11-29: "quelle
+  percentuali si devono poter modificare"): a fixed priority is never
+  changed on Mondays, nor by undo or by switching this off, until the
+  owner gives the rubric back to the newsroom.
 
 State in the profile's settings, `rubrics`: enabled (None: as the
 automatic newsroom), weights {rubric: weight}, added [{name, keywords,
-at}], refused [names], week (the Monday already decided) and log (the
-latest changes first, each with what was there before).
+at}], refused [names], week (the Monday already decided), log (the
+latest changes first, each with what was there before) and pinned
+{rubric: weight} (the owner's fixed priorities).
 """
 
 from __future__ import annotations
@@ -51,6 +56,9 @@ MAX_ADDED = 3
 MIN_TOPICS = 5  # fewer topics of the week filed under the rubrics: the weights stay
 TOPICS = 60
 LOG = 8
+# The priorities the owner may fix: from one place a day at least (25%) to
+# every place of the day's maximum per rubric times four.
+PINS = (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0)
 WEEK = timedelta(days=7)
 
 SYSTEM = (
@@ -70,7 +78,8 @@ def state(body: dict | None) -> dict:
     rb = ((body or {}).get("settings") or {}).get("rubrics") or {}
     return {"enabled": rb.get("enabled"), "weights": dict(rb.get("weights") or {}),
             "added": list(rb.get("added") or []), "refused": list(rb.get("refused") or []),
-            "week": rb.get("week"), "log": list(rb.get("log") or [])}
+            "week": rb.get("week"), "log": list(rb.get("log") or []),
+            "pinned": {k: float(v) for k, v in (rb.get("pinned") or {}).items()}}
 
 
 def is_on(body: dict | None) -> bool:
@@ -80,6 +89,14 @@ def is_on(body: dict | None) -> bool:
 
     on = state(body)["enabled"]
     return bool(settings_of(body)["enabled"] if on is None else on)
+
+
+def weights_of(body: dict | None, on: bool | None = None) -> dict[str, float]:
+    """The weight of each rubric in use: the newsroom's of the week when it
+    decides them, the owner's fixed ones over it in any case."""
+    rb = state(body)
+    on = is_on(body) if on is None else on
+    return {**(rb["weights"] if on else {}), **rb["pinned"]}
 
 
 def monday(now: datetime) -> str:
@@ -219,8 +236,9 @@ def review(db, tenant_id: str, site_id: int, core: CoreClient | None, now: datet
         mass[sec] += by_id[tid]["mass"]
     before = {"weights": dict(rb["weights"]), "added": copy.deepcopy(rb["added"])}
     weights = weigh(mass, sections) if len(value["topics"]) >= MIN_TOPICS else dict(rb["weights"])
+    pinned = {x.lower() for x in rb["pinned"]}
     changes = [{"section": x, "from": rb["weights"].get(x, 1.0), "to": w}
-               for x, w in weights.items() if w != rb["weights"].get(x, 1.0)]
+               for x, w in weights.items() if w != rb["weights"].get(x, 1.0) and x.lower() not in pinned]
     added = None
     new = value["new"]
     if new and len(rb["added"]) < MAX_ADDED:
@@ -274,6 +292,27 @@ def take_out(s, site_id: int, name: str) -> bool:
     return _store(s, site_id, rb, drop=hit["name"])
 
 
+def pin(s, site_id: int, name: str, weight: float | None) -> bool:
+    """The owner fixes the priority of a rubric (one of PINS), or with None
+    gives it back to the newsroom's Monday decision."""
+    body = _current(s, site_id)
+    if body is None:
+        return False
+    from .autopilot import settings_of
+
+    rb = state(body)
+    known = {x.lower(): x for x in [*(settings_of(body).get("sections") or []), *(x.get("name", "") for x in rb["added"])] if x}
+    rubric = known.get(name.strip().lower())
+    if rubric is None or (weight is not None and weight not in PINS):
+        return False
+    pinned = {k: v for k, v in rb["pinned"].items() if k.lower() != rubric.lower()}
+    if weight is not None:
+        pinned[rubric] = weight
+    if pinned == rb["pinned"]:
+        return False
+    return _store(s, site_id, {**rb, "pinned": pinned})
+
+
 def set_enabled(s, site_id: int, on: bool) -> bool:
     """Switched off, the rubrics weigh the same again and the added ones
     rest (their topic stays in the line); switched on, they come back."""
@@ -287,13 +326,21 @@ def panel(body: dict | None) -> dict:
     """What the Automatic newsroom tab shows."""
     from .autopilot import settings_of
 
-    cfg, rb = settings_of(body), state(body)
+    cfg, rb, on = settings_of(body), state(body), is_on(body)
     own = cfg.get("sections") or []
-    rows = [{"name": x, "weight": rb["weights"].get(x, 1.0), "added": False} for x in own]
-    rows += [{"name": x["name"], "weight": rb["weights"].get(x["name"], 1.0), "added": True, "at": x.get("at"),
-              "days": x.get("days")} for x in rb["added"] if x.get("name", "").lower() not in {y.lower() for y in own}]
-    return {"on": is_on(body), "set": rb["enabled"] is not None, "rows": rows, "last": rb["log"][0] if rb["log"] else None,
-            "week": rb["week"], "full": len(rb["added"]) >= MAX_ADDED}
+    pinned = {k.lower(): v for k, v in rb["pinned"].items()}
+
+    def row(name: str, **extra) -> dict:
+        auto = rb["weights"].get(name, 1.0) if on else 1.0
+        fixed = pinned.get(name.lower())
+        return {"name": name, "weight": auto if fixed is None else fixed, "auto": auto, "pinned": fixed, **extra}
+
+    rows = [row(x, added=False) for x in own]
+    if on:
+        rows += [row(x["name"], added=True, at=x.get("at"), days=x.get("days"))
+                 for x in rb["added"] if x.get("name", "").lower() not in {y.lower() for y in own}]
+    return {"on": on, "set": rb["enabled"] is not None, "rows": rows, "last": rb["log"][0] if rb["log"] else None,
+            "week": rb["week"], "full": len(rb["added"]) >= MAX_ADDED, "pins": PINS}
 
 
 def since(body: dict | None, start: datetime) -> list[dict]:

@@ -235,7 +235,10 @@ def settings_of(body: dict | None) -> dict:
     on = rb.get("enabled") if rb.get("enabled") is not None else cfg.get("enabled")
     cfg["added_sections"] = [x["name"] for x in rb.get("added") or []
                              if isinstance(x, dict) and x.get("name") and x["name"].lower() not in own] if on else []
-    cfg["section_weights"] = dict(rb.get("weights") or {}) if on else {}
+    # The newsroom's weights of the week when it decides them, the owner's
+    # fixed priorities (rubrics.pinned) over them in any case.
+    cfg["section_weights"] = {**(dict(rb.get("weights") or {}) if on else {}),
+                              **{k: float(v) for k, v in (rb.get("pinned") or {}).items()}}
     return cfg
 
 

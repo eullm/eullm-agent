@@ -1657,12 +1657,22 @@ def register(app, ctx) -> None:
                                       "scrittura restano bozze da rileggere."))
 
     @app.post("/ui/sites/{site_id}/rubrics")
-    def ui_rubrics(site_id: int, action: str = Form(""), name: str = Form(""),
+    def ui_rubrics(site_id: int, action: str = Form(""), name: str = Form(""), weight: str = Form(""),
                    c: auth.Caller = Depends(ctx.need("owner"))):
         """The rubrics the newsroom decides each week (rubrics.py): on or off
-        for the site, its last change undone, a rubric it added taken out."""
+        for the site, its last change undone, a rubric it added taken out,
+        the priority of a rubric fixed by the owner or given back."""
         with db.tenant(c.tenant_id) as s:
-            if action in ("on", "off"):
+            if action == "pin":
+                try:
+                    w = float(weight) if weight not in ("", "auto") else None
+                except ValueError:
+                    raise HTTPException(400, "bad weight")
+                ok = rubrics.pin(s, site_id, name, w)
+                said = (t("Rubrica «{name}»: priorità fissata al {p}%, il lunedì non la cambia più.",
+                          name=name.strip(), p=round(w * 100)) if w is not None
+                        else t("Rubrica «{name}»: la priorità torna a deciderla la redazione.", name=name.strip()))
+            elif action in ("on", "off"):
                 ok = rubrics.set_enabled(s, site_id, action == "on")
                 said = (t("Rubriche decise dalla redazione: accese, si decidono lunedì dalle notizie della settimana.")
                         if action == "on" else t("Rubriche decise dalla redazione: spente, tutte le rubriche pesano uguale."))
