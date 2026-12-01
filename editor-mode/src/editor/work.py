@@ -287,6 +287,11 @@ def handlers(db, http_factory=None, core=None, publisher=None, runner=None, imag
         return {"site_id": args["site_id"], "ideas": len(ids)}
 
     def video_language(tenant: str, subject: str, args: dict) -> dict:
+        if args.get("reuse"):  # the same video with the voice in another language: no new clip
+            maker = need(videomaker, "video service (EDITOR_VIDEO_API_KEY)")
+            out = videos.relanguage(db, tenant, args["video_id"], need(core_for(tenant), "model (Core)"),
+                                    args["language"], reuse=True, by=args.get("by"))
+            return videos.make(db, tenant, out["video_id"], maker)
         return videos.relanguage(db, tenant, args["video_id"], need(core_for(tenant), "model (Core)"),
                                  args["language"])
 

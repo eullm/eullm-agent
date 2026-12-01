@@ -10,7 +10,7 @@ import pytest
 import respx
 from sqlalchemy import select, text
 
-from editor import credits, models as m, montage, videos
+from editor import credits, models as m, montage, profile as prof, videos
 from editor.config import Settings
 from editor.core_client import CoreClient
 
@@ -590,3 +590,61 @@ def test_another_length_rewrites_the_voice_for_its_seconds(db, tenant):
         job = s.execute(select(m.jobs.c.args).where(m.jobs.c.kind == "video")).scalar()
         seconds = s.execute(select(m.videos.c.seconds).where(m.videos.c.id == ids[0])).scalar()
     assert job["scenes"] == 3 and seconds == 45  # same scenes, longer: the script is written again
+
+
+@needs_ffmpeg
+def test_the_same_video_with_the_voice_in_another_language_reuses_the_clips(db, tenant, clip_bytes, voice_bytes):
+    """Francesco, 2026-12-01: "ricrearlo uguale cambiando solo la lingua dell'audio"."""
+    ids, _ = scene_ideas(db, tenant)
+    set_plan(db, tenant, credits_month=1000, max_videos_month=0)
+    english = {"title": "Fibre in Bari", "hook": "A manhole opens", "caption": "Fibre in Bari.", "hashtags": ["bari"],
+               "scenes": [{"text": f"Text {i}", "voice": f"Voice part {i}."} for i in (1, 2, 3)]}
+    with respx.mock(assert_all_called=False) as router:
+        heygen_catalog(router)
+        submit, speech = scene_service(router, clip_bytes, voice_bytes)
+        videos.ask(db, tenant, ids[0], "redattore", 30, heygen())
+        videos.make(db, tenant, ids[0], heygen())
+        assert submit.call_count == 3
+        router.post("http://core.test/v1/llm/chat").mock(return_value=chat(json.dumps(english)))
+        out = videos.relanguage(db, tenant, ids[0], CoreClient("http://core.test", "tok"), "en", reuse=True,
+                                by="redattore")
+        made = videos.make(db, tenant, out["video_id"], heygen())
+    assert made["ready"] and submit.call_count == 3  # no new clip
+    assert json.loads(speech.calls[-1].request.content)["input"] == "Voice part 3."
+    with db.tenant(tenant) as s:
+        row = s.execute(select(m.videos).where(m.videos.c.id == out["video_id"])).first()
+        used = credits.state(s)["month_used"]
+    assert row.status == "ready" and row.language == "en" and row.clips_of == ids[0] and not row.included
+    assert row.credits == videos.revoice_price_for(100, 3) == 15 and used == 300 + 15
+    assert [x["shot"] for x in row.scenes] == [x["shot"] for x in videos.scenes_of_row(row)]
+
+
+def test_ideas_say_what_the_video_shows_in_the_newsrooms_language(db, tenant):
+    did, _ = approved_draft(db, tenant)
+    set_plan(db, tenant, language="it")
+    ideas = {"ideas": [{**IDEAS["ideas"][0], "pitch": "Un tecnico apre un tombino a Bari all'alba: la fibra arriva."}]}
+    with respx.mock(assert_all_called=False) as router:
+        llm = router.post("http://core.test/v1/llm/chat").mock(return_value=chat(json.dumps(ideas)))
+        ids = videos.ideas(db, tenant, CoreClient("http://core.test", "tok"), draft_id=did, n=1)
+    system = json.loads(llm.calls[0].request.content)["messages"][0]["content"]
+    assert "pitch: for the newsroom" in system and "in Italian" in system
+    with db.tenant(tenant) as s:
+        row = s.execute(select(m.videos.c.pitch, m.videos.c.language).where(m.videos.c.id == ids[0])).first()
+    assert row.pitch.startswith("Un tecnico") and row.language == "it"
+    assert videos.language_of({"language": "en"}, "it") == "it"
+    assert videos.language_of({"language": "en", "settings": {"videos_language": "de"}}, "it") == "de"
+
+
+def test_the_morning_keeps_only_the_topics_in_line_with_the_site(db, tenant, monkeypatch):
+    """Francesco, 2026-12-01: scabies and red gadgets proposed to eullm.eu."""
+    found = [{"topic_id": i, "score": 50, "hype": 40, "gain": None, "social": None} for i in (11, 12, 13)]
+    _, site_id = approved_draft(db, tenant)
+    with db.tenant(tenant) as s:
+        prof._set_settings(s, site_id, videos_guidelines="LLM del momento, motori di inferenza", videos_tone="enfatico")
+    with respx.mock(assert_all_called=False) as router:
+        llm = router.post("http://core.test/v1/llm/chat").mock(return_value=chat(json.dumps({"keep": [13, 99, 11]})))
+        kept = videos.fitting(db, tenant, site_id, CoreClient("http://core.test", "tok"), found, 1)
+    assert [x["topic_id"] for x in kept] == [13]
+    user = json.loads(llm.calls[0].request.content)["messages"][1]["content"]
+    assert "LLM del momento, motori di inferenza" in user and "punchy and dramatic" in user
+    assert videos.fitting(db, tenant, site_id, None, found, 2) == found[:2]

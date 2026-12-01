@@ -106,9 +106,11 @@ def test_the_idea_knows_what_the_social_networks_say(db, tenant, monkeypatch):
     idea = {"ideas": [{"title": "Mistral in un minuto", "scene": "Vertical 9:16 shot of a lab", "voiceover": "x",
                        "caption": "y", "hashtags": ["ai"]}]}
     with respx.mock(assert_all_called=False) as router:
-        llm = router.post("http://core.test/v1/llm/chat").mock(return_value=chat(json.dumps(idea)))
+        llm = router.post("http://core.test/v1/llm/chat").mock(side_effect=[
+            chat(json.dumps({"keep": [topic]})), chat(json.dumps(idea))])  # the topic fits the site, then the idea
         ids = videos.daily_round(db, tenant, site_id, CoreClient("http://core.test", "tok"), 1)
-    sent = json.loads(llm.calls[0].request.content)["messages"][1]["content"]
+    assert "Candidate topics" in json.loads(llm.calls[0].request.content)["messages"][1]["content"]
+    sent = json.loads(llm.calls[-1].request.content)["messages"][1]["content"]
     assert 'On Bluesky: "Mistral Large 5" (900 posts)' in sent and "Mistral in 60s" in sent
     with db.tenant(tenant) as s:
         row = s.execute(select(m.videos).where(m.videos.c.id == ids[0])).first()

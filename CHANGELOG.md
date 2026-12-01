@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.39.10
+
+### Added
+
+- **Ogni idea di video dice cosa mostrerà** (Francesco, 1 dicembre: "il
+  video dovrebbe spiegare un pò meglio cosa farà per capire se crearlo o
+  meno"). Sotto il titolo c'è «Cosa mostra il video»: due o tre frasi, nella
+  lingua della redazione, su cosa si vede dal primo all'ultimo secondo, il
+  messaggio che resta e perché va bene per il pubblico del sito adesso.
+- **Lo stesso video con la voce in un'altra lingua.** Su un video a scene
+  già fatto, «Rifai con la voce in questa lingua» riscrive voce e scritte
+  nella lingua scelta e rimonta le stesse clip: nessuna clip nuova. Si paga
+  solo la voce: 5 crediti per scena (15 per un video di 3 scene) invece di
+  300. Le clip restano conservate 30 giorni, come il video.
+- **Linee guida dei video** per sito (Video social › Idee ogni mattina):
+  di cosa parlano i video, scritte a mano (per eullm.eu per esempio "LLM
+  del momento, motori di inferenza, GPU per l'AI, modelli open source;
+  niente salute né gadget"). Ogni mattina il modello legge quattro temi del
+  momento per ogni idea chiesta e tiene solo quelli in linea con le linee
+  guida, il profilo e le rubriche: se quel giorno non ce n'è nessuno, non
+  propone nulla invece di proporre la scabbia in Europa a un sito sull'AI.
+- **Tono della voce** per sito (Francesco: "sensazionalismo giornalistico
+  etc"): giornalistico (predefinito), enfatico, divulgativo, ironico,
+  istituzionale. Vale per la voce e per le scritte, anche quando il copione
+  viene riscritto; l'enfatico ha il ritmo dei video virali ma solo fatti
+  veri.
+
+### Changed
+
+- **Le idee nascono nella lingua della redazione** (Francesco: "lo vorrei
+  inizialmente nella lingua di default del backoffice"), non più in quella
+  del sito o dell'articolo. «Lingua dei video» resta per chi vuole un'altra
+  lingua fissa; se scegli quella della redazione non viene salvata.
+
 ## 0.39.9
 
 ### Added
