@@ -91,7 +91,7 @@ tenants = Table(
     Column("max_users", Integer),  # people with access to the newsroom, the director included
     Column("credits_alert", Text),  # last alert sent: "YYYY-MM:80" or "YYYY-MM:100"
     Column("extra_languages", JSONB),  # languages bought beyond the plan, by site: {"<site id>": n}
-    Column("max_videos_month", Integer),  # social videos included every month (videos.py); null: no limit
+    Column("max_video_seconds_month", Integer),  # seconds of social video included every month (videos.py); null: no limit only without a customer
     # Anomalous spending (spikes.py): paused since, told at, the numbers, resumed at.
     Column("spend_paused_at", _ts()),
     Column("spend_told_at", _ts()),
@@ -782,7 +782,7 @@ plans = Table(
     Column("credits_month", Integer),
     Column("evening", Boolean, nullable=False),
     Column("max_users", Integer),  # accesses included: people in the newsroom, the director included
-    Column("max_videos_month", Integer),  # social videos included every month
+    Column("max_video_seconds_month", Integer),  # seconds of social video included every month
 )
 
 subscriptions = Table(

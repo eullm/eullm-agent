@@ -827,19 +827,20 @@ def daily_round(db, tenant_id: str, site_id: int, core, n: int, seconds: int = 1
 
 
 def allowance(s, now: datetime | None = None) -> dict:
-    """The month's videos of the plan: included (None: no limit, only for a
-    newsroom without a plan), used, left."""
+    """The month's seconds of video of the plan (Francesco, 2026-12-01: "in
+    secondi/mese", a 60-second video uses twice a 30-second one): included
+    (None: no limit, only for a newsroom without a customer), used, left."""
     tid = s.info["tenant_id"]
-    r = s.execute(select(m.tenants.c.max_videos_month, m.tenants.c.customer_id).where(
+    r = s.execute(select(m.tenants.c.max_video_seconds_month, m.tenants.c.customer_id).where(
         m.tenants.c.tenant_id == tid)).first()
-    limit = r.max_videos_month if r is not None else None
+    limit = r.max_video_seconds_month if r is not None else None
     if limit is None:
         if r is None or r.customer_id is None:
             return {"included": None, "used": 0, "left": None}  # the operator's own newsrooms, with no customer
         limit = 0  # a customer's newsroom without a number: credits only, never unlimited (Francesco, 2026-11-28)
     v = m.videos.c
-    used = s.execute(select(func.count()).select_from(m.videos).where(
-        v.included.is_(True), v.made_at >= credits.month_start(s, now))).scalar() or 0
+    used = int(s.execute(select(func.coalesce(func.sum(v.seconds), 0)).where(
+        v.included.is_(True), v.made_at >= credits.month_start(s, now))).scalar() or 0)
     return {"included": limit, "used": used, "left": max(0, limit - used)}
 
 
@@ -889,13 +890,18 @@ def units(seconds: int | None, maker: OpenRouterVideo | None = None, scenes: int
     return float(max(1, math.ceil(seconds / UNIT_SECONDS)))
 
 
+def covers(a: dict, seconds: int) -> bool:
+    """The plan's seconds left this month are enough for a video this long."""
+    return a["included"] is None or (a["left"] or 0) >= max(1, int(seconds or 0))
+
+
 def price(s, seconds: int | None = None, maker: OpenRouterVideo | None = None, scenes: int = 1) -> int:
     """What the next video costs the newsroom in credits: 0 while the month's
     videos of the plan last, or when the newsroom does not use credits;
     otherwise the price of "Video per i social" for every 10 seconds
     (Francesco, 2026-11-27: "almeno 20/30 sec per dare un messaggio utile")."""
     a = allowance(s)
-    if a["included"] is None or a["left"]:
+    if a["included"] is None or covers(a, seconds or UNIT_SECONDS):
         return 0
     tid = s.info["tenant_id"]
     if s.execute(select(m.tenants.c.credits_month).where(m.tenants.c.tenant_id == tid)).scalar() is None:
@@ -1040,7 +1046,8 @@ def _ready(db, tenant_id: str, row, maker: OpenRouterVideo, content: bytes, cost
     with db.tenant(tenant_id) as s:
         credits.lock(s, f"editor-quota:{tenant_id}")
         a = allowance(s)
-        included, paid = a["included"] is not None and a["left"] > 0 and not revoiced, 0
+        made = s.execute(select(v.seconds).where(v.id == row.id)).scalar() or row.seconds or maker.seconds
+        included, paid = a["included"] is not None and covers(a, made) and not revoiced, 0
         if a["included"] is not None and not included:
             try:
                 paid = credits.spend(s, "video", f"video:{row.id}",

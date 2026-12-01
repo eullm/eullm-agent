@@ -45,7 +45,7 @@
               {% set incl_m = with_vat(p.price_month_cents, p.currency, r.customer) %}{% if incl_m %}<div class="hint">{{ incl_m }}</div>{% endif %}
               <div class="hint">{{ _("oppure {price} all'anno", price=money(p.price_year_cents, p.currency)) }}{% set incl_y = with_vat(p.price_year_cents, p.currency, r.customer) %}{% if incl_y %} ({{ incl_y }}){% endif %}</div>
               <p class="hint">{{ p.description }}<br>
-                {{ _('{n} sito', n=p.max_sites) if p.max_sites == 1 else _('{n} siti', n=p.max_sites) }}{% if p.max_drafts_month %} · {{ _('{n} articoli al mese', n=p.max_drafts_month) }}{% endif %}{% if p.max_active_sources %} · {{ _('{n} fonti attive', n=p.max_active_sources) }}{% endif %}</p>
+                {{ _('{n} sito', n=p.max_sites) if p.max_sites == 1 else _('{n} siti', n=p.max_sites) }}{% if p.max_drafts_month %} · {{ _('{n} articoli al mese', n=p.max_drafts_month) }}{% endif %}{% if p.max_active_sources %} · {{ _('{n} fonti attive', n=p.max_active_sources) }}{% endif %}{% if p.max_video_seconds_month %} · {{ _('{n} secondi di video al mese', n=p.max_video_seconds_month) }}{% endif %}</p>
             </label>
           {% endfor %}
           </div>

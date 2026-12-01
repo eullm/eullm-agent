@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.39.11
+
+### Changed
+
+- **I video dei piani sono secondi al mese** (Francesco, 1 dicembre:
+  "dobbiamo rendere quel video al mese in secondi/mese"). «Video social al
+  mese» diventa «Secondi di video al mese»: ogni video consuma la sua
+  durata, quindi uno da 60 secondi pesa il doppio di uno da 30. I valori
+  esistenti diventano secondi a 30 secondi per video: i piani 0, 0, 5, 15,
+  30, 90 e 150 video diventano 0, 0, 150, 450, 900, 2700 e 4500 secondi. Un
+  video che non ci sta nei secondi rimasti si paga in crediti. La pagina
+  Video social mostra i secondi usati e quelli rimasti.
+- **API pubblica dei piani**: nuovo campo `max_video_seconds_month`
+  (null o 0: nessun secondo compreso); `max_videos_month` resta per
+  compatibilità ed è i secondi diviso 30.
+
 ## 0.39.10
 
 ### Added

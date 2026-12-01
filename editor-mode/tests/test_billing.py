@@ -130,6 +130,9 @@ def test_public_plans_and_signup_with_a_trial(db, admin):
     plans = c.get("/api/public/plans")
     assert plans.status_code == 200 and plans.headers["access-control-allow-origin"] == "*"
     assert [p["code"] for p in plans.json()["plans"]] == ["solo", "starter", "pro", "business", "agency"] and plans.json()["trial_days"] == 7
+    # The video quota is seconds a month; the old count stays for the sites that read it (30 s a video).
+    assert all("max_video_seconds_month" in p and p["max_videos_month"] == (p["max_video_seconds_month"] or 0) // 30
+               for p in plans.json()["plans"])
     assert c.post("/api/operator/signup", json={"customer": CUSTOMER}).status_code == 401
     headers = key(db)
     ref, email, ids = unique("web"), f"{unique('amm')}@rossi.it", fresh_ids()

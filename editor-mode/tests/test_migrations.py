@@ -103,7 +103,7 @@ def test_copies_of_a_cover_become_pointers_on_upgrade(pg_urls):
         migrate.upgrade(url, "0047")
         with psycopg.connect(url, autocommit=True) as conn:
             # Today's code reads columns added after 0047 (0051): added now as that migration does.
-            conn.execute("ALTER TABLE editor.tenants ADD COLUMN max_videos_month integer")
+            conn.execute("ALTER TABLE editor.tenants ADD COLUMN max_video_seconds_month integer")  # 0051, 0056
             conn.execute("ALTER TABLE editor.sites ADD COLUMN kind text NOT NULL DEFAULT 'web'")
             conn.execute("ALTER TABLE editor.sites ADD COLUMN handle text")
             conn.execute("ALTER TABLE editor.tenants ADD COLUMN spend_paused_at timestamptz, "  # 0054

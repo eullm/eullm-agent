@@ -126,7 +126,7 @@ def test_a_model_without_vertical_videos_is_refused_before_paying(db, tenant):
 
 def test_a_refused_video_costs_nothing_and_can_be_tried_again(db, tenant):
     _, ids = with_ideas(db, tenant)
-    set_plan(db, tenant, credits_month=500, max_videos_month=0)
+    set_plan(db, tenant, credits_month=500, max_video_seconds_month=0)
     with respx.mock(assert_all_called=False) as router:
         catalog(router)
         service(router, final="failed")
@@ -140,7 +140,7 @@ def test_a_refused_video_costs_nothing_and_can_be_tried_again(db, tenant):
 
 def test_a_video_is_paid_in_credits_only_when_made(db, tenant):
     _, ids = with_ideas(db, tenant)
-    set_plan(db, tenant, credits_month=150, max_videos_month=0)  # a plan of articles: videos in credits
+    set_plan(db, tenant, credits_month=150, max_video_seconds_month=0)  # a plan of articles: videos in credits
     with db.tenant(tenant) as s:
         assert videos.price(s) == 100
     videos.ask(db, tenant, ids[0], "redattore")
@@ -158,7 +158,7 @@ def test_a_video_is_paid_in_credits_only_when_made(db, tenant):
 
 def test_the_person_picks_the_length_and_pays_what_the_model_costs(db, tenant):
     _, ids = with_ideas(db, tenant)
-    set_plan(db, tenant, credits_month=1000, max_videos_month=0)
+    set_plan(db, tenant, credits_month=1000, max_video_seconds_month=0)
     with db.tenant(tenant) as s:  # model price unknown: every 10 seconds
         assert videos.price(s, 30) == 300 and videos.price(s, 25) == 300 and videos.price(s, 8) == 100
     with respx.mock(assert_all_called=False) as router:
@@ -286,10 +286,12 @@ def test_make_queues_the_job_with_a_video_service(db, tenant):
 
 
 def test_a_social_plan_includes_videos_then_credits(db, tenant):
+    """The plan's videos are seconds a month (Francesco, 2026-12-01): every video uses its length."""
     _, ids = with_ideas(db, tenant)
-    set_plan(db, tenant, credits_month=0, max_videos_month=1)
+    set_plan(db, tenant, credits_month=0, max_video_seconds_month=15)
     with db.tenant(tenant) as s:
-        assert videos.price(s) == 0 and videos.allowance(s)["left"] == 1
+        assert videos.price(s, 10) == 0 and videos.allowance(s)["left"] == 15
+        assert videos.price(s, 20) == 200  # longer than the seconds left: in credits
     with respx.mock(assert_all_called=False) as router:
         catalog(router)
         service(router)
@@ -297,8 +299,8 @@ def test_a_social_plan_includes_videos_then_credits(db, tenant):
     with db.tenant(tenant) as s:
         row = s.execute(select(m.videos.c.included, m.videos.c.credits).where(m.videos.c.id == ids[0])).first()
         assert row.included and row.credits == 0
-        assert videos.allowance(s) == {"included": 1, "used": 1, "left": 0}
-        assert videos.price_or_none(s) == 100  # credits on, none left
+        assert videos.allowance(s) == {"included": 15, "used": 10, "left": 5}
+        assert videos.price_or_none(s, 10) == 100  # credits on, not enough seconds left
     with pytest.raises(credits.NoCredits):
         videos.ask(db, tenant, ids[1], "redattore")
 
@@ -437,7 +439,7 @@ def test_ideas_come_in_scenes_and_never_send_people_away(db, tenant):
 
 
 def test_scenes_keep_each_clip_in_the_cheap_tier(db, tenant):
-    set_plan(db, tenant, credits_month=1000, max_videos_month=0)
+    set_plan(db, tenant, credits_month=1000, max_video_seconds_month=0)
     with respx.mock(assert_all_called=False) as router:
         heygen_catalog(router)
         mk = heygen()
@@ -451,7 +453,7 @@ def test_scenes_keep_each_clip_in_the_cheap_tier(db, tenant):
 @needs_ffmpeg
 def test_a_video_in_scenes_is_one_clip_each_with_voice_and_texts(db, tenant, clip_bytes, voice_bytes):
     ids, _ = scene_ideas(db, tenant)
-    set_plan(db, tenant, credits_month=1000, max_videos_month=0)
+    set_plan(db, tenant, credits_month=1000, max_video_seconds_month=0)
     with respx.mock(assert_all_called=False) as router:
         heygen_catalog(router)
         submit, speech = scene_service(router, clip_bytes, voice_bytes)
@@ -528,7 +530,7 @@ def test_the_person_picks_seconds_and_scenes_before_making(db, tenant):
     from editor.api import create_app
 
     _, ids = with_ideas(db, tenant)  # ideas of before the scenes
-    set_plan(db, tenant, credits_month=1000, max_videos_month=0)
+    set_plan(db, tenant, credits_month=1000, max_video_seconds_month=0)
     token = auth.create_token(db, tenant, "editor-user", "editor")
     with respx.mock(assert_all_called=False) as router:
         heygen_catalog(router)
@@ -567,7 +569,7 @@ def test_the_person_picks_seconds_and_scenes_before_making(db, tenant):
 
 def test_unlimited_videos_say_so(db, tenant):
     with_ideas(db, tenant)
-    set_plan(db, tenant, max_videos_month=None)
+    set_plan(db, tenant, max_video_seconds_month=None)
     assert "senza limite e non consumano crediti" in logged_in(db, tenant, "editor").get("/videos").text
 
 
@@ -596,7 +598,7 @@ def test_another_length_rewrites_the_voice_for_its_seconds(db, tenant):
 def test_the_same_video_with_the_voice_in_another_language_reuses_the_clips(db, tenant, clip_bytes, voice_bytes):
     """Francesco, 2026-12-01: "ricrearlo uguale cambiando solo la lingua dell'audio"."""
     ids, _ = scene_ideas(db, tenant)
-    set_plan(db, tenant, credits_month=1000, max_videos_month=0)
+    set_plan(db, tenant, credits_month=1000, max_video_seconds_month=0)
     english = {"title": "Fibre in Bari", "hook": "A manhole opens", "caption": "Fibre in Bari.", "hashtags": ["bari"],
                "scenes": [{"text": f"Text {i}", "voice": f"Voice part {i}."} for i in (1, 2, 3)]}
     with respx.mock(assert_all_called=False) as router:
