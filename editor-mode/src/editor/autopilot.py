@@ -21,7 +21,7 @@ from time import sleep
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import Text, and_, case, cast, func, literal, or_, select, update
+from sqlalchemy import Text, and_, case, cast, exists, func, literal, or_, select, update
 
 from . import credits, drafts, models as m, proposals, publishing, quotas, translate as tr, usage
 from .core_client import CoreClient, CoreError
@@ -523,10 +523,10 @@ def mix_today(s, site_id: int, since: datetime, now: datetime) -> tuple[dict[str
     written = dict(s.execute(select(dr.proposal_id, dr.seo).where(
         dr.site_id == site_id, dr.created_at >= since, dr.translation_of.is_(None),
         dr.proposal_id.is_not(None))).all())
-    anyd = select(dr.proposal_id).where(dr.proposal_id.is_not(None))
+    anyd = exists().where(dr.proposal_id == pr.id)
     rows = s.execute(select(pr.id, pr.basis).where(
         pr.site_id == site_id, pr.decided_by == AUTO, pr.status == "accepted",
-        or_(pr.id.in_(list(written) or [0]), and_(pr.created_at >= now - timedelta(hours=36), ~pr.id.in_(anyd))))).all()
+        or_(pr.id.in_(list(written) or [0]), and_(pr.created_at >= now - timedelta(hours=36), ~anyd)))).all()
     countries: dict[str, int] = {}
     sections: dict[str, int] = {}
     for pid, b in rows:

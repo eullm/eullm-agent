@@ -23,7 +23,7 @@ import re
 import zipfile
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, func, select, text, union
+from sqlalchemy import delete, exists, func, select, text
 
 from . import models as m
 
@@ -209,10 +209,15 @@ def prune(db, tenant_id: str, now: datetime | None = None, days: int | None = No
         return {}
     cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
     i = m.source_items
-    cited = union(select(m.proposal_citations.c.item_id), select(m.draft_claim_sources.c.item_id),
-                  select(i.c.duplicate_of).where(i.c.duplicate_of.is_not(None)))
+    copy = i.alias("copy")
     with db.tenant(tenant_id) as s:
-        old = select(i.c.id).where(i.c.fetched_at < cutoff, i.c.id.not_in(cited))
+        # NOT EXISTS, not NOT IN over the union of what is cited: a NOT IN
+        # whose list outgrows work_mem is checked row by row against all of it.
+        old = select(i.c.id).where(
+            i.c.fetched_at < cutoff,
+            ~exists().where(m.proposal_citations.c.item_id == i.c.id),
+            ~exists().where(m.draft_claim_sources.c.item_id == i.c.id),
+            ~select(copy.c.id).where(copy.c.duplicate_of == i.c.id).exists())
         observations = s.execute(delete(m.observations).where(
             (m.observations.c.observed_at < cutoff) | m.observations.c.item_id.in_(old))).rowcount
         s.execute(delete(m.topic_items).where(m.topic_items.c.item_id.in_(old)))

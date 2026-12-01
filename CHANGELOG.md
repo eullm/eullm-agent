@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.39.12
+
+### Fixed
+
+- **La ricerca dei temi non blocca più il database** (Francesco, 1
+  dicembre: una query sulle notizie girava da 87 minuti al 100% di CPU sul
+  server). Ogni ora il worker cerca le notizie delle ultime 72 ore non
+  ancora in un tema con `NOT IN (SELECT item_id FROM topic_items)`: quando
+  l'archivio supera la memoria di lavoro di PostgreSQL, il controllo
+  scorreva tutta topic_items per ogni notizia. Ora è un `NOT EXISTS` che
+  usa l'indice esistente: su 2 milioni di notizie e 1,8 milioni di
+  associazioni, 0,07 secondi invece di oltre un minuto (fermata a 60
+  secondi nella prova; sul server non finiva). Stessa correzione per la
+  pulizia delle notizie vecchie, le notizie candidate alle proposte e il
+  conteggio delle proposte senza bozza.
+
+### Added
+
+- **Un limite di tempo per ogni query** (`EDITOR_STATEMENT_TIMEOUT`, in
+  secondi, 0 per nessun limite): 120 secondi per le pagine, 30 minuti per
+  il worker. Una query che va storta si ferma con un errore nei log invece
+  di tenere occupato un core per ore.
+
 ## 0.39.11
 
 ### Changed

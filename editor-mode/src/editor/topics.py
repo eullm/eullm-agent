@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from . import models as m
@@ -121,7 +121,11 @@ def detect_topics(
             .where(
                 si.c.fetched_at >= now - timedelta(hours=window_hours),
                 si.c.duplicate_of.is_(None),
-                ~si.c.id.in_(select(ti.c.item_id)),
+                # NOT EXISTS, not NOT IN (subquery): with the archive's
+                # topic_items larger than work_mem, PostgreSQL scanned all of
+                # them for every news item (87 minutes on 2026-12-01); this
+                # is one lookup in topic_items_one_topic per item.
+                ~exists().where(ti.c.item_id == si.c.id),
             )
             .order_by(si.c.id)
         ).all()
