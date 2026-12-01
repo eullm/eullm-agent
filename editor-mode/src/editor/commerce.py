@@ -185,7 +185,7 @@ def register(app, ctx, operator, own, no_reseller, send, need_console, page, bac
         out = [{k: p[k] for k in ("code", "name", "description", "price_month_cents", "price_year_cents", "currency",
                                   "trial_days", "max_sites", "max_languages", "max_active_sources",
                                   "max_drafts_month", "autopilot", "credits_month", "evening", "max_users",
-                                  "max_videos_month")}
+                                  "max_video_seconds_month")} | {"max_videos_month": (p["max_video_seconds_month"] or 0) // 30}
                for p in billing.plans(admin, public_only=True)]
         trial = next((p for p in billing.plans(admin) if p["code"] == billing.TRIAL_PLAN), None)
         with accounts._read(admin) as conn:
@@ -562,7 +562,7 @@ def register(app, ctx, operator, own, no_reseller, send, need_console, page, bac
                 price_year: str = Form(""), trial_days: str = Form("0"), max_sites: str = Form(""),
                 max_languages: str = Form(""), max_active_sources: str = Form(""),
                 max_drafts_month: str = Form(""), credits_month: str = Form(""), max_users: str = Form(""),
-                max_videos_month: str = Form(""),
+                max_video_seconds_month: str = Form(""),
                 public: str = Form(""),
                 autopilot: str = Form("1"), evening: str = Form("0"), s=Depends(need_console)):
         try:
@@ -571,7 +571,7 @@ def register(app, ctx, operator, own, no_reseller, send, need_console, page, bac
                       "max_sites": _int(max_sites), "max_languages": _int(max_languages),
                       "max_active_sources": _int(max_active_sources),
                       "max_drafts_month": _int(max_drafts_month), "credits_month": _int(credits_month),
-                      "max_users": _int(max_users), "max_videos_month": _int(max_videos_month),
+                      "max_users": _int(max_users), "max_video_seconds_month": _int(max_video_seconds_month),
                       "public": public == "1",
                       "autopilot": autopilot == "1", "evening": evening == "1"}
             billing.save_plan(admin, code, fields)
