@@ -300,7 +300,7 @@ def register(app, ctx) -> None:
         the ideas and clips being prepared now."""
         j = m.jobs.c
         active = s.execute(select(j.kind, j.subject, j.args).where(
-            j.kind.in_(("video", "video_ideas")), j.status.in_(("queued", "running")))).all()
+            j.kind.in_(("video", "video_ideas", "video_language")), j.status.in_(("queued", "running")))).all()
         cache: dict[int, list] = {}
 
         def choices_for(n: int = 1) -> list[dict]:
@@ -321,6 +321,9 @@ def register(app, ctx) -> None:
                 "choices": video_choices(s), "languages": VIDEO_LANGUAGES,
                 "credits": credits.state(s), "allowance": vids.allowance(s),
                 "making": {(a.args or {}).get("video_id") for a in active if a.kind == "video"},
+                "voicing": {(a.args or {}).get("video_id") for a in active
+                            if a.kind == "video_language" and (a.args or {}).get("reuse")},
+                "revoice": lambda n: vids.revoice_price(s, n),
                 "ideas": {a.subject for a in active if a.kind == "video_ideas"}}
 
     def whole(request: Request) -> bool:
@@ -2352,25 +2355,32 @@ def register(app, ctx) -> None:
             per_day = vids.per_day(body.body if body else None, site.kind) if site else 0
             seconds = vids.seconds_of(body.body if body else None, video_seconds())
             scenes = vids.scenes_of(body.body if body else None, seconds)
-            language = vids.language_of(body.body if body else None)
+            language = vids.language_of(body.body if body else None, vids.newsroom_language(s))
+            guidelines = vids.guidelines_of(body.body if body else None)
+            tone = vids.tone_of(body.body if body else None)
             return render(request, "videos.html.j2", c, s, "videos", _sites=(sites, site), videos=rows,
-                          per_day=per_day, seconds=seconds, scenes=scenes, language=language, has_profile=body is not None, allowance=vids.allowance(s),
+                          per_day=per_day, seconds=seconds, scenes=scenes, language=language, guidelines=guidelines, tone=tone, tones=vids.TONES, has_profile=body is not None, allowance=vids.allowance(s),
                           vstate=vstate, ideas_busy=bool(site) and any(
                               x.endswith(f" site {site.id}") for x in vstate["ideas"]))
 
     @app.post("/ui/sites/{site_id}/videos-per-day")
     def ui_videos_per_day(site_id: int, n: int = Form(...), seconds: int | None = Form(None),
                           language: str = Form(""), scenes: int | None = Form(None),
+                          guidelines: str | None = Form(None), tone: str = Form(""),
                           c: auth.Caller = Depends(ctx.need("owner"))):
         n = max(0, min(vids.MAX_PER_DAY, n))
         more = {}
+        if guidelines is not None:
+            more["videos_guidelines"] = " ".join(guidelines.split())[:vids.GUIDELINES] or None
+        if tone in vids.TONES:
+            more["videos_tone"] = tone
         if seconds:
             more["videos_seconds"] = max(4, min(vids.MAX_SECONDS, seconds))
         if scenes:
             more["videos_scenes"] = max(1, min(vids.MAX_SCENES, scenes))
-        if language in VIDEO_LANGUAGES:
-            more["videos_language"] = language
         with db.tenant(c.tenant_id) as s:
+            if language in VIDEO_LANGUAGES:  # the newsroom's own language is the default, not stored
+                more["videos_language"] = None if language == vids.newsroom_language(s) else language
             if not prof._set_settings(s, site_id, videos_per_day=n, **more):
                 return done("/videos", t("Approva prima il profilo: le idee partono dalla linea approvata."))
         return done("/videos", t("Da domattina {n} idee di video al giorno.", n=n) if n
@@ -2477,6 +2487,40 @@ def register(app, ctx) -> None:
         ctx.run_video_language(c.tenant_id, site_id, video_id, language)
         return done(back, t("Riscrivo l'idea in {language}: compare qui tra un minuto.",
                             language=t(VIDEO_LANGUAGES[language])))
+
+    @app.post("/ui/videos/{video_id}/revoice")
+    def ui_video_revoice(video_id: int, language: str = Form(...), back: str = Form("/videos"),
+                         c: auth.Caller = Depends(ctx.need("editor"))):
+        """The same video, its clips kept, with the voice and the texts on
+        screen in another language (Francesco, 2026-12-01: "ricrearlo uguale
+        cambiando solo la lingua dell'audio"): the voice is paid, no new clip."""
+        back = video_back(back)
+        if ctx.core is None or getattr(ctx, "videomaker", None) is None or not montage.available():
+            return done(back, t("Su questo server non si può: servono il modello, il servizio video e ffmpeg."))
+        if language not in VIDEO_LANGUAGES:
+            raise HTTPException(400, "unknown language")
+        with db.tenant(c.tenant_id) as s:
+            row = s.execute(select(m.videos.c.site_id, m.videos.c.status, m.videos.c.scenes,
+                                   (m.videos.c.clips.is_not(None)).label("has_clips"))
+                            .where(m.videos.c.id == video_id)).first()
+            if row is None:
+                raise HTTPException(404, "video not found")
+            if not vids.can_revoice(row) or len(row.scenes or []) < 2:
+                return done(back, t("Le scene di questo video non sono più conservate: rifai il video dall'idea."))
+            why = vids.busy(s)
+            cost = vids.revoice_price(s, len(row.scenes))
+            left = credits.state(s).get("left", 0)
+        if why == "one":
+            return done(back, t("C'è già un video in preparazione: aspetta che finisca, poi chiedi il prossimo."))
+        if why == "hour":
+            return done(back, t("Hai fatto {n} video nell'ultima ora: il prossimo si può chiedere tra poco.",
+                                n=vids.MAX_HOUR))
+        if cost and cost > (left or 0):
+            return done(back, t("Crediti insufficienti: la voce in un'altra lingua costa {n} crediti e ne restano "
+                                "{left}. Puoi aggiungerne in Il mio piano.", n=cost, left=left))
+        ctx.run_video_language(c.tenant_id, row.site_id, video_id, language, reuse=True, by=c.name)
+        return done(back, t("Rifaccio il video con la voce in {language}: stesse scene, nessuna clip nuova. Lo segui "
+                            "nel riquadro Attività.", language=t(VIDEO_LANGUAGES[language])))
 
     @app.post("/ui/videos/{video_id}/article")
     def ui_video_article(video_id: int, c: auth.Caller = Depends(ctx.need("editor"))):

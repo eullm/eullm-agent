@@ -255,9 +255,11 @@ def create_app(db, core=None, admin=None, mail=None, public_url: str = "", gatew
         queue.enqueue(db, tenant, "video", f"video {video_id}",
                       {"site_id": site_id, "video_id": video_id, **({"scenes": scenes} if scenes else {})})
 
-    def run_video_language(tenant: str, site_id: int, video_id: int, language: str):
-        queue.enqueue(db, tenant, "video_language", f"video {video_id} {language}",
-                      {"site_id": site_id, "video_id": video_id, "language": language})
+    def run_video_language(tenant: str, site_id: int, video_id: int, language: str, reuse: bool = False,
+                           by: str | None = None):
+        queue.enqueue(db, tenant, "video_language", f"video {video_id} {language}{' voice' if reuse else ''}",
+                      {"site_id": site_id, "video_id": video_id, "language": language,
+                       **({"reuse": True, "by": by} if reuse else {})})
 
     def run_delivery(tenant: str, draft_id: int) -> bool:
         """Email the approved article to the newsroom's email recipients, if it has any."""

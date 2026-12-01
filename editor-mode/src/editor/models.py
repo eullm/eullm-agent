@@ -541,6 +541,9 @@ videos = Table(
     Column("social", JSONB),  # what Bluesky and YouTube said about the trend (social.py)
     Column("scenes", JSONB),  # [{shot, text, voice}]: the scenes of the idea (videos.py, 0.39.5)
     Column("parts", JSONB),  # [{ref, seconds}]: the video model's job of each scene, to wait for it again
+    Column("pitch", Text),  # what the video will show, in the newsroom's language (0.39.10)
+    Column("clips", LargeBinary),  # a zip of the scenes' clips, for the voice in another language; emptied with content
+    Column("clips_of", BigInteger),  # the video whose clips this one reuses with another voice
 )
 
 feeds = Table(

@@ -49,11 +49,13 @@ video"): only the caption of the post may say where to read more.
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import math
 import re
 import time
+import zipfile
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -308,6 +310,9 @@ SYSTEM = (
     "to visit, read or click anything, never name the site in the voice or the texts.\n"
     "For each idea:\n"
     "- title: a short internal name, at most 8 words, in {language};\n"
+    "- pitch: for the newsroom that decides whether to make it, in {newsroom}: two or three plain sentences on "
+    "what the video shows from the first to the last second, the one thing people take away, and why it fits the "
+    "site's audience now;\n"
     "- hook: what happens in the first second to stop the scroll, one sentence in {language};\n"
     "- scenes: exactly {scenes} scene(s), in order, each with:\n"
     "  - shot: the prompt for the video model, in English, 40 to 90 words: vertical 9:16 framing, one continuous "
@@ -323,7 +328,7 @@ SYSTEM = (
     "- caption: the text of the post, in {language}, one to three short sentences; it may end with where to read "
     "more ({site});\n"
     "- hashtags: 4 to 6 hashtags without #, lowercase, the ones people really search for this subject.\n"
-    'Reply with JSON only: {{"ideas": [{{"title": "...", "hook": "...", "scenes": [{{"shot": "...", "text": "...", '
+    'Reply with JSON only: {{"ideas": [{{"title": "...", "pitch": "...", "hook": "...", "scenes": [{{"shot": "...", "text": "...", '
     '"voice": "..."}}], "caption": "...", "hashtags": ["...", "..."]}}]}}'
 )
 
@@ -370,7 +375,8 @@ def _validator(n: int, scenes: int = 1):
         for x in items[:n]:
             if not isinstance(x, dict):
                 raise ValueError("each idea is an object")
-            idea = {k: _clean(x.get(k), lim) for k, lim in (("title", 120), ("hook", 300), ("caption", 1000))}
+            idea = {k: _clean(x.get(k), lim) for k, lim in (("title", 120), ("hook", 300), ("caption", 1000),
+                                                             ("pitch", 700))}
             sc = _scenes(x.get("scenes"), scenes)
             if sc:
                 idea.update(joined(sc), scenes=sc)
@@ -406,7 +412,8 @@ def ideas(db, tenant_id: str, core, draft_id: int | None = None, topic_id: int |
                 raise LookupError(draft_id)
             site_id = d.site_id
             prof = _profile(s, site_id)
-            language = language or language_of(prof, d.language)
+            newsroom = newsroom_language(s)
+            language = language or language_of(prof, newsroom)
             what = "article"
             lead = d.body_md.split("\n## ", 1)[0][:2500]
             material = f"Title: {d.title}\n{d.subtitle or ''}\n\n{lead}"
@@ -416,7 +423,8 @@ def ideas(db, tenant_id: str, core, draft_id: int | None = None, topic_id: int |
             if label is None or site_id is None:
                 raise LookupError(topic_id)
             prof = _profile(s, site_id)
-            language = language or language_of(prof)
+            newsroom = newsroom_language(s)
+            language = language or language_of(prof, newsroom)
             what = "news topic"
             items = _items_for(s, topic_id, site_id, limit=8)
             material = f"Topic of the moment: {label}\n\nLatest news on it:\n" + "\n".join(
@@ -436,11 +444,13 @@ def ideas(db, tenant_id: str, core, draft_id: int | None = None, topic_id: int |
     each = max(1, round(seconds / scenes))
     system = SYSTEM.format(seconds=seconds, what=what, n=n, scenes=scenes, scene_seconds=each,
                            scene_words=max(4, int(each * WORDS_PER_SECOND)), site=domain or "the site",
-                           language=LANGUAGES.get((language or "it")[:2], language))
+                           language=LANGUAGES.get((language or "it")[:2], language),
+                           newsroom=LANGUAGES.get(newsroom, "Italian"))
     audience = prof.get("audience")
     audience = audience.get("value") if isinstance(audience, dict) else audience
     user = (f"Site: {prof.get('name') or domain} ({domain}); audience: {_clean(audience, 300) or 'not determined'}; "
-            f"tone: {(prof.get('style') or {}).get('tone') or 'not determined'}\n\n{material}")
+            f"tone: {(prof.get('style') or {}).get('tone') or 'not determined'}\n"
+            + "".join(f"{x}\n" for x in brief(prof)) + f"\n{material}")
     step(N_("Il modello scrive le idee per i video"))
     with usage.tagged(db, tenant_id, "video_ideas", site_id=site_id, ref=ref):
         found, _calls = core.chat_json(system, user, _validator(n, scenes))
@@ -466,9 +476,12 @@ RELANGUAGE = (
     "\"caption\": ..., \"hashtags\": [...]}}.")
 
 
-def relanguage(db, tenant_id: str, video_id: int, core, language: str) -> dict:
+def relanguage(db, tenant_id: str, video_id: int, core, language: str, reuse: bool = False,
+               by: str | None = None) -> dict:
     """The same idea in another language: a new idea next to the first, its
-    texts rewritten (the shots for the video model stay in English)."""
+    texts rewritten (the shots for the video model stay in English). With
+    `reuse`, the new one is the same video with the voice and the texts in
+    that language: queued to be made on the first one's clips."""
     language = _lang_code(language) or "it"
     with db.tenant(tenant_id) as s:
         row = s.execute(select(m.videos).where(m.videos.c.id == video_id)).first()
@@ -504,12 +517,17 @@ def relanguage(db, tenant_id: str, video_id: int, core, language: str) -> dict:
     with usage.tagged(db, tenant_id, "video_ideas", site_id=row.site_id, ref=f"video:{video_id}"):
         found, _calls = core.chat_json(RELANGUAGE.format(language=LANGUAGES[language]), user, check)
     keep = {k: getattr(row, k) for k in ("site_id", "draft_id", "topic_id", "seconds", "hype", "gain",
-                                          "auto", "social")}
+                                          "auto", "social", "pitch")}
+    if reuse:
+        if not row.scenes or not row.clips:
+            raise LookupError(video_id)
+        keep.update(clips_of=video_id, status="queued", made_by=(by or "")[:200] or None)
     if not row.scenes:
         keep["scene"] = row.scene
     with db.tenant(tenant_id) as s:
-        vid = s.execute(m.videos.insert().values(tenant_id=tenant_id, language=language, status="idea", **keep,
-                                                 **found).returning(m.videos.c.id)).scalar_one()
+        vid = s.execute(m.videos.insert().values(tenant_id=tenant_id, language=language,
+                                                 **{"status": "idea", **keep}, **found).returning(m.videos.c.id)
+                        ).scalar_one()
     return {"video_id": vid, "site_id": row.site_id, "language": language, "title": found["title"]}
 
 
@@ -549,8 +567,11 @@ def rescene(db, tenant_id: str, video_id: int, core, scenes: int) -> bool:
     language = LANGUAGES.get((row.language or "it")[:2], row.language or "Italian")
     system = RESCENE.format(seconds=seconds, scenes=scenes, each=each, language=language,
                             words=max(4, int(each * WORDS_PER_SECOND)))
-    user = json.dumps({"title": row.title, "hook": row.hook, "voiceover": row.voiceover,
-                       "scenes": row.scenes or [{"shot": row.scene, "voice": row.voiceover}]}, ensure_ascii=False)
+    with db.tenant(tenant_id) as s:
+        tone = tone_line(_profile(s, row.site_id))
+    user = tone + "\n" + json.dumps({"title": row.title, "hook": row.hook, "voiceover": row.voiceover,
+                                      "scenes": row.scenes or [{"shot": row.scene, "voice": row.voiceover}]},
+                                     ensure_ascii=False)
 
     def check(value):
         sc = _scenes(value.get("scenes") if isinstance(value, dict) else value, scenes)
@@ -610,10 +631,70 @@ def _lang_code(x) -> str | None:
 def language_of(body: dict | None, fallback: str | None = None) -> str:
     """The language of the site's or channel's videos (Video social › Idee
     ogni mattina; Francesco, 2026-11-27: "deve scegliere anche la lingua"),
-    else the article's, else the profile's, else Italian."""
+    else `fallback`, the newsroom's (Francesco, 2026-12-01: "inizialmente
+    nella lingua di default del backoffice"), else the profile's, else
+    Italian."""
     body = body or {}
     return (_lang_code((body.get("settings") or {}).get("videos_language")) or _lang_code(fallback)
             or _lang_code(body.get("language")) or "it")
+
+
+def newsroom_language(s) -> str | None:
+    """The language of the newsroom's pages and emails (tenants.language)."""
+    lang = s.execute(select(m.tenants.c.language).where(m.tenants.c.tenant_id == s.info["tenant_id"])).scalar()
+    return _lang_code(lang)
+
+
+GUIDELINES = 1500  # characters of the site's guidelines for its videos
+
+# The tone of the narrator's words and of the texts on screen (Francesco, 2026-12-01: "anche il tono della
+# voce sensazionalismo giornalistico etc se si potesse scegliere"): the label and what the model is told.
+TONES = {
+    "giornalistico": (N_("Giornalistico"), "journalistic: factual, clear and calm, like a TV news reporter; "
+                                           "the facts first, no exaggeration"),
+    "enfatico": (N_("Enfatico"), "punchy and dramatic, like a viral news clip: strong verbs, urgency, surprise, "
+                                 "short lines that hit; still only true facts, never invented or inflated"),
+    "divulgativo": (N_("Divulgativo"), "explanatory, like a good science communicator: simple words, one idea at "
+                                       "a time, why it matters to the viewer"),
+    "ironico": (N_("Ironico"), "light and witty, a dry irony on the facts, never mocking people; the facts "
+                               "stay exact"),
+    "istituzionale": (N_("Istituzionale"), "institutional and sober, like a company or public body: precise, "
+                                           "measured, no slang, no hype"),
+}
+DEFAULT_TONE = "giornalistico"
+
+
+def tone_of(body: dict | None) -> str:
+    t = ((body or {}).get("settings") or {}).get("videos_tone")
+    return t if t in TONES else DEFAULT_TONE
+
+
+def tone_line(body: dict | None) -> str:
+    return f"Tone of the narrator and of the texts on screen: {TONES[tone_of(body)][1]}."
+
+
+def guidelines_of(body: dict | None) -> str:
+    """What the site's videos are about, written by the owner (Video social ›
+    Linee guida dei video; Francesco, 2026-12-01: "per eullm deve essere più
+    sugli LLM del momento, gli inference engine e tutto il mondo AI")."""
+    return _clean(((body or {}).get("settings") or {}).get("videos_guidelines"), GUIDELINES)
+
+
+def brief(body: dict | None) -> list[str]:
+    """The lines on what the site is about that the video ideas follow: the
+    owner's guidelines for the videos, then the site's rubrics and
+    directives."""
+    from .autopilot import brief_lines
+
+    out = []
+    if g := guidelines_of(body):
+        out.append(f"What this site's videos are about (the owner's guidelines, follow them first): {g}")
+    out.append(tone_line(body))
+    try:
+        out += brief_lines(body or {})
+    except Exception:  # noqa: BLE001 - an old profile: the guidelines are enough
+        pass
+    return out
 
 
 def scenes_of(body: dict | None, seconds: int = 10) -> int:
@@ -677,12 +758,63 @@ def pick_topics(db, tenant_id: str, site_id: int, n: int, now: datetime | None =
     return ranked[:n]
 
 
+FIT = (
+    "You choose the topics of the moment for the short social videos of a site. The site, its audience and "
+    "what its videos are about are below, then the candidate topics with their latest news. Keep only the "
+    "topics squarely inside what the site's videos are about, as its audience sees it: a topic that only "
+    "touches it with a word (a company named in passing, a gadget for a site on AI infrastructure, a health "
+    "story for a tech site) is out. Rank the kept ones by how much the audience is talking about them now. "
+    'Reply with JSON only: {"keep": [<topic id>, ...]} (best first; an empty list when none fits).')
+CANDIDATES = 4  # topics read for every idea asked, before the model keeps those that fit
+
+
+def fitting(db, tenant_id: str, site_id: int, core, found: list[dict], n: int) -> list[dict]:
+    """The `n` topics that fit what the site's videos are about, as the
+    model reads them (Francesco, 2026-12-01: "dobbiamo scovare meglio l'hype
+    del momento", scabies and red gadgets were proposed to eullm.eu). When
+    the model cannot answer, the topics by score as before."""
+    from .proposals import _items_for
+
+    if core is None or not found:
+        return found[:n]
+    with db.tenant(tenant_id) as s:
+        prof = _profile(s, site_id)
+        domain = s.execute(select(m.sites.c.domain).where(m.sites.c.id == site_id)).scalar() or ""
+        labels = dict(s.execute(select(m.topics.c.id, m.topics.c.label).where(
+            m.topics.c.id.in_([x["topic_id"] for x in found]))).all())
+        lines = []
+        for x in found:
+            news = "; ".join(it.title for it in _items_for(s, x["topic_id"], site_id, limit=3))
+            lines.append(f"[{x['topic_id']}] {labels.get(x['topic_id'], '?')} (Hype {x.get('hype') or 0}): {news}")
+    audience = prof.get("audience")
+    audience = audience.get("value") if isinstance(audience, dict) else audience
+    user = (f"Site: {prof.get('name') or domain} ({domain}); audience: {_clean(audience, 300) or 'not determined'}\n"
+            + "".join(f"{x}\n" for x in brief(prof)) + "\nCandidate topics:\n" + "\n".join(lines))
+    ids = {x["topic_id"] for x in found}
+
+    def check(value):
+        keep = value.get("keep") if isinstance(value, dict) else value
+        if not isinstance(keep, list):
+            raise ValueError("keep must be a list of topic ids")
+        return [int(k) for k in keep if str(k).isdigit() and int(k) in ids]
+
+    step(N_("Il modello sceglie i temi in linea con il sito"))
+    try:
+        with usage.tagged(db, tenant_id, "video_ideas", site_id=site_id, ref="round"):
+            keep, _calls = core.chat_json(FIT, user, check)
+    except CoreError as e:
+        log.warning("video topics not checked against the site: %s", e)
+        return found[:n]
+    by = {x["topic_id"]: x for x in found}
+    return [by[k] for k in dict.fromkeys(keep)][:n]
+
+
 def daily_round(db, tenant_id: str, site_id: int, core, n: int, seconds: int = 10,
                 now: datetime | None = None) -> list[int]:
     """The morning's video ideas of a site or channel: one idea for each of
-    the `n` best topics. Returns their ids."""
+    the `n` best topics that fit the site. Returns their ids."""
     created = []
-    for x in pick_topics(db, tenant_id, site_id, n, now):
+    for x in fitting(db, tenant_id, site_id, core, pick_topics(db, tenant_id, site_id, n * CANDIDATES, now), n):
         try:
             created += ideas(db, tenant_id, core, topic_id=x["topic_id"], site_id=site_id, n=1, seconds=seconds,
                              extra={"auto": True, "gain": x["gain"], "hype": x["hype"], "social": x.get("social")})
@@ -852,8 +984,10 @@ def make(db, tenant_id: str, video_id: int, maker: OpenRouterVideo) -> dict:
         if row.status == "ready":
             return {"video_id": video_id, "site_id": row.site_id, "title": row.title, "ready": True}
         n = scene_count(row, maker)
-        if not row.job_ref and not row.parts:
+        if not row.job_ref and not row.parts and not row.clips_of:
             credits.need(s, price(s, row.seconds or maker.seconds, maker, n))  # nothing asked yet: checked again
+    if row.clips_of:
+        return _revoice(db, tenant_id, row, maker)
     if row.parts or (row.scenes and not row.job_ref and montage.available()):
         return _make_scenes(db, tenant_id, row, maker)
     started = time.monotonic()
@@ -898,13 +1032,15 @@ def _failed(db, tenant_id: str, row, maker: OpenRouterVideo, started: float, e: 
 
 
 def _ready(db, tenant_id: str, row, maker: OpenRouterVideo, content: bytes, cost: float | None,
-           unit: float, note: str | None = None) -> dict:
-    """The video is made: keep it and pay it (the plan's videos, else credits)."""
+           unit: float, note: str | None = None, clips: bytes | None = None, revoiced: bool = False) -> dict:
+    """The video is made: keep it and pay it (the plan's videos, else credits;
+    a new voice on the same clips is paid in credits, never one of the
+    plan's videos)."""
     v = m.videos.c
     with db.tenant(tenant_id) as s:
         credits.lock(s, f"editor-quota:{tenant_id}")
         a = allowance(s)
-        included, paid = a["included"] is not None and a["left"] > 0, 0
+        included, paid = a["included"] is not None and a["left"] > 0 and not revoiced, 0
         if a["included"] is not None and not included:
             try:
                 paid = credits.spend(s, "video", f"video:{row.id}",
@@ -913,7 +1049,8 @@ def _ready(db, tenant_id: str, row, maker: OpenRouterVideo, content: bytes, cost
                 log.warning("video %s made without credits left", row.id)
         s.execute(update(m.videos).where(v.id == row.id).values(
             status="ready", content=content, mime=mime_of(content), size_bytes=len(content), cost=cost,
-            credits=paid, included=included, made_at=datetime.now(UTC), error=note))
+            credits=paid, included=included, made_at=datetime.now(UTC), error=note,
+            **({"clips": clips} if clips else {})))
     forget_old(db, tenant_id)
     return {"video_id": row.id, "site_id": row.site_id, "title": row.title, "ready": True}
 
@@ -953,6 +1090,19 @@ def _make_scenes(db, tenant_id: str, row, maker: OpenRouterVideo) -> dict:
             usage.record(maker.model, None, cost, int((time.monotonic() - started) * 1000))
         except VideoError as e:
             return _failed(db, tenant_id, row, maker, started, e)
+    voices, spoken, note = _voices(db, tenant_id, row, maker, scenes)
+    step(N_("Monto le scene con le scritte"))
+    content = montage.assemble([{"clip": clip, "voice": voice, "text": sc.get("text") or ""}
+                                for clip, voice, sc in zip(made, voices, scenes, strict=True)], each)
+    if spoken is not None:
+        cost = (cost or 0) + spoken
+    return _ready(db, tenant_id, row, maker, content, cost, units(each * len(scenes), maker, len(scenes)), note,
+                  clips=pack(made))
+
+
+def _voices(db, tenant_id: str, row, maker: OpenRouterVideo, scenes: list[dict]):
+    """The narrator's voice of each scene: (voices, cost, note); no voices
+    and a note when the voice service fails (the clips keep their sound)."""
     note, voices, spoken = None, [], None
     step(N_("La voce legge il testo delle scene"))
     with usage.tagged(db, tenant_id, "video_voice", site_id=row.site_id, ref=f"video:{row.id}"):
@@ -973,12 +1123,82 @@ def _make_scenes(db, tenant_id: str, row, maker: OpenRouterVideo) -> dict:
                 spoken = (spoken or 0) + c
         if any(voices):
             usage.record(maker.voice_model, None, spoken, int((time.monotonic() - t0) * 1000))
+    return voices, spoken, note
+
+
+def pack(clips: list[bytes]) -> bytes:
+    """The clips of the scenes in one stored zip, kept with the video."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for i, c in enumerate(clips):
+            z.writestr(f"{i}.mp4", c)
+    return buf.getvalue()
+
+
+def unpack(data: bytes | None) -> list[bytes]:
+    if not data:
+        return []
+    with zipfile.ZipFile(io.BytesIO(bytes(data))) as z:
+        names = sorted(z.namelist(), key=lambda x: int(x.split(".")[0]))
+        return [z.read(n) for n in names]
+
+
+REVOICE_UNIT = 0.05  # a new voice costs, for every scene, this share of a 10-second video's credits
+
+
+def can_revoice(row) -> bool:
+    """A video in scenes, made here, whose clips are still kept."""
+    return bool(getattr(row, "status", None) == "ready" and getattr(row, "has_clips", False))
+
+
+def revoice_price(s, scenes: int) -> int:
+    """The credits of the same video with the voice and the texts in another
+    language: the voice only, no new clip; 0 while the newsroom does not use
+    credits for videos."""
+    if allowance(s)["included"] is None:
+        return 0
+    return revoice_price_for(credits.price(s, "video"), scenes)
+
+
+def revoice_price_for(video_price: int, scenes: int) -> int:
+    return max(5, round(video_price * REVOICE_UNIT * max(1, scenes)))
+
+
+def _revoice(db, tenant_id: str, row, maker: OpenRouterVideo) -> dict:
+    """The same clips as the video it comes from (clips_of), with the voice
+    and the texts on screen of this row's language (Francesco, 2026-12-01:
+    "ricrearlo uguale cambiando solo la lingua dell'audio")."""
+    started = time.monotonic()
+    with db.tenant(tenant_id) as s:
+        src = s.execute(select(m.videos.c.clips, m.videos.c.seconds, m.videos.c.parts, m.videos.c.model,
+                               m.videos.c.resolution).where(m.videos.c.id == row.clips_of)).first()
+    made = unpack(src.clips if src is not None else None)
+    scenes = scenes_of_row(row)
+    if len(made) != len(scenes):
+        return _failed(db, tenant_id, row, maker, started,
+                       VideoError("the clips of the first video are no longer kept: make the video again"))
+    with db.tenant(tenant_id) as s:
+        s.execute(update(m.videos).where(m.videos.c.id == row.id).values(
+            status="making", model=src.model, resolution=src.resolution, seconds=src.seconds))
+    each = (src.parts or [{}])[0].get("seconds") or max(1, round((src.seconds or 10) / len(scenes)))
+    voices, spoken, note = _voices(db, tenant_id, row, maker, scenes)
+    if note:  # nothing new without the voice: not paid
+        return _failed(db, tenant_id, row, maker, started, VideoError(note))
     step(N_("Monto le scene con le scritte"))
-    content = montage.assemble([{"clip": clip, "voice": voice, "text": sc.get("text") or ""}
-                                for clip, voice, sc in zip(made, voices, scenes, strict=True)], each)
-    if spoken is not None:
-        cost = (cost or 0) + spoken
-    return _ready(db, tenant_id, row, maker, content, cost, units(each * len(scenes), maker, len(scenes)), note)
+    try:
+        content = montage.assemble([{"clip": clip, "voice": voice, "text": sc.get("text") or ""}
+                                    for clip, voice, sc in zip(made, voices, scenes, strict=True)], each)
+    except montage.MontageError as e:
+        return _failed(db, tenant_id, row, maker, started, VideoError(str(e)))
+    with db.tenant(tenant_id) as s:
+        price_now = revoice_price(s, len(scenes))
+    unit = price_now / max(1, credits_price(db, tenant_id))
+    return _ready(db, tenant_id, row, maker, content, spoken, unit, revoiced=True)
+
+
+def credits_price(db, tenant_id: str) -> int:
+    with db.tenant(tenant_id) as s:
+        return credits.price(s, "video")
 
 
 def forget_old(db, tenant_id: str, now: datetime | None = None) -> int:
@@ -988,7 +1208,7 @@ def forget_old(db, tenant_id: str, now: datetime | None = None) -> int:
     limit = (now or datetime.now(UTC)) - timedelta(days=KEEP_DAYS)
     with db.tenant(tenant_id) as s:
         return s.execute(update(m.videos).where(v.status == "ready", v.content.is_not(None), v.made_at < limit)
-                         .values(content=None)).rowcount or 0
+                         .values(content=None, clips=None)).rowcount or 0
 
 
 def of_draft(s, draft_id: int) -> list:
@@ -1008,8 +1228,8 @@ def _listed():
     v = m.videos.c
     return (v.id, v.site_id, v.draft_id, v.topic_id, v.language, v.title, v.hook, v.scene, v.voiceover, v.caption,
             v.hashtags, v.status, v.model, v.seconds, v.resolution, v.credits, v.error, v.size_bytes, v.created_at,
-            v.made_at, v.included, v.hype, v.gain, v.auto, v.social, v.scenes,
-            (v.content.is_not(None)).label("has_file"))
+            v.made_at, v.included, v.hype, v.gain, v.auto, v.social, v.scenes, v.pitch, v.clips_of,
+            (v.content.is_not(None)).label("has_file"), (v.clips.is_not(None)).label("has_clips"))
 
 
 def post_text(v) -> str:

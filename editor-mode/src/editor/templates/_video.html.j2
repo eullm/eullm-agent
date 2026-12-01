@@ -11,6 +11,8 @@
     {% elif v.status in ('queued', 'making') %}<span class="chip amber">{{ _('Interrotto') }}</span>
     {% else %}<span class="chip">{{ _('Idea') }}</span>{% endif %}
   </div>
+  {% if v.pitch %}<p style="margin: 4px 0;"><span class="kicker">{{ _('Cosa mostra il video') }}</span> {{ v.pitch }}</p>{% endif %}
+  {% if v.clips_of %}<p class="hint" style="margin: 2px 0;">{{ _('Stesse scene di un video già fatto: cambiano solo la voce e le scritte.') }}</p>{% endif %}
   {% if v.gain or v.auto %}<p class="hint" style="margin: 2px 0;">{% if v.gain %}<span class="chip teal">{{ _('In salita') }}</span> {{ _('+{n} punti di Hype nelle ultime ore', n=v.gain|round|int) }}{% if v.hype %} · {{ _('Hype {n}', n=v.hype|round|int) }}{% endif %}{% elif v.hype %}{{ _('Hype {n}', n=v.hype|round|int) }}{% endif %}{% if v.auto %} · {{ _('proposta del mattino') }}{% endif %}</p>{% endif %}
   {% if v.social %}{% set sb = v.social.get('bluesky') or [] %}{% set yt = v.social.get('youtube') or {} %}
   <p class="hint" style="margin: 2px 0;"><span class="chip blue">{{ _('Sui social') }}</span>
@@ -64,6 +66,13 @@
         <label class="sr" for="lang-{{ v.id }}">{{ _('Lingua') }}</label>
         <select id="lang-{{ v.id }}" name="language" class="sm">{% for code, name in vstate.languages.items() if code != (v.language or '')[:2] %}<option value="{{ code }}">{{ _(name) }}</option>{% endfor %}</select>
         <button class="btn sm" type="submit">{{ _('Rifai in questa lingua') }}</button></form>
+      {% endif %}
+      {% if v.status == 'ready' and v.has_clips and scs|length > 1 and vstate.can_ideas and vstate.on and vstate.montage %}
+      {% set rp = vstate.revoice(scs|length) %}
+      <form class="inline row" style="gap: 6px;" method="post" action="/ui/videos/{{ v.id }}/revoice"><input type="hidden" name="back" value="{{ back }}">
+        <label class="sr" for="voice-{{ v.id }}">{{ _('Lingua della voce') }}</label>
+        <select id="voice-{{ v.id }}" name="language" class="sm">{% for code, name in vstate.languages.items() if code != (v.language or '')[:2] %}<option value="{{ code }}">{{ _(name) }}</option>{% endfor %}</select>
+        <button class="btn sm" type="submit"{% if v.id in vstate.voicing %} disabled{% endif %} title="{{ _('Stesse scene, nuova voce e nuove scritte: nessuna clip nuova') }}">{{ _('Rifai con la voce in questa lingua') }}{% if rp %} · {{ _('{n} crediti', n=rp) }}{% endif %}</button></form>
       {% endif %}
       {% if v.topic_id and not v.draft_id and site and site.kind != 'social' and vstate.can_ideas %}<form class="inline" method="post" action="/ui/videos/{{ v.id }}/article"><button class="btn sm" type="submit">{{ _("Scrivi anche l'articolo") }}</button></form>{% endif %}
       {% if v.status in ('idea', 'ready', 'failed') %}<form class="inline" method="post" action="/ui/videos/{{ v.id }}/delete"><input type="hidden" name="back" value="{{ back }}"><button class="btn sm" type="submit">{{ _('Togli') }}</button></form>{% endif %}
