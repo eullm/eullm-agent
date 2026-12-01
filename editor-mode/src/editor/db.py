@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -37,9 +38,23 @@ def sqlite_path(url: str) -> Path | None:
     return Path(path)
 
 
+def statement_timeout() -> int:
+    """Seconds a single PostgreSQL statement may run (EDITOR_STATEMENT_TIMEOUT),
+    0 for no limit. `editor serve` and `editor worker` set their own default:
+    a query that goes wrong is stopped with an error instead of keeping a
+    core of the server busy for an hour (2026-12-01: 87 minutes)."""
+    try:
+        return max(0, int(os.environ.get("EDITOR_STATEMENT_TIMEOUT", "0") or 0))
+    except ValueError:
+        return 0
+
+
 def make_engine(url: str, **kwargs) -> Engine:
     path = sqlite_path(url)
     if path is None:
+        seconds = statement_timeout()
+        if seconds:
+            kwargs.setdefault("connect_args", {}).setdefault("options", f"-c statement_timeout={seconds * 1000}")
         return create_engine(sqlalchemy_url(url), pool_pre_ping=True, **kwargs)
     return _sqlite_engine(path, **kwargs)
 

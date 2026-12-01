@@ -142,7 +142,7 @@ def candidates(s, site_id: int, profile: dict, now: datetime) -> list[Candidate]
         .outerjoin(f, and_(or_(f.c.id == si.c.source_id, f.c.archive_id == si.c.source_id), f.c.shared.is_not(True),
                            f.c.status == "active", or_(f.c.site_id == site_id, f.c.site_id.is_(None))))
         .where(si.c.fetched_at >= now - WINDOW, si.c.duplicate_of.is_(None),
-               ~si.c.id.in_(cited), ~ti.c.topic_id.in_(told))
+               ~cited.where(pc.c.item_id == si.c.id).exists(), ~told.where(p.c.topic_id == ti.c.topic_id).exists())
         .order_by(si.c.fetched_at.desc(), si.c.id).limit(800)
     ).all()
     seen: dict[int, object] = {}

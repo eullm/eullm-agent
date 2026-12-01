@@ -278,8 +278,16 @@ def cmd_briefing(a):
         print(s.execute(text("SELECT body_md FROM editor.briefings WHERE id = :i"), {"i": bid}).scalar())
 
 
+# Seconds a single query may run (EDITOR_STATEMENT_TIMEOUT overrides them):
+# a page waits at most two minutes; the worker's jobs read and prune large
+# tables, half an hour is far above what a healthy one takes.
+WEB_STATEMENT_TIMEOUT = 120
+WORKER_STATEMENT_TIMEOUT = 1800
+
+
 def cmd_serve(a):
     import uvicorn
+    os.environ.setdefault("EDITOR_STATEMENT_TIMEOUT", str(WEB_STATEMENT_TIMEOUT))
     # Behind the reverse proxy (Caddy) the request comes from Docker's
     # gateway, not 127.0.0.1: without this the scheme stays http and the
     # session cookie loses Secure. The ports listen on 127.0.0.1 only.
@@ -289,6 +297,7 @@ def cmd_serve(a):
 
 def cmd_worker(a):
     import logging
+    os.environ.setdefault("EDITOR_STATEMENT_TIMEOUT", str(WORKER_STATEMENT_TIMEOUT))
 
     from . import accounts, billing, credits, gateway, queue, updates, weekly
     from .runtime import admin_database, database, handlers, settings

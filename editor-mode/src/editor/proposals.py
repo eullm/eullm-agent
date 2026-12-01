@@ -13,7 +13,7 @@ import logging
 import re
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from . import models as m
@@ -434,7 +434,7 @@ def written_since(s, site_id: int, since: datetime) -> int:
                                                        m.drafts.c.translation_of.is_(None))))).scalar() or 0
     writing = s.execute(select(func.count()).select_from(m.proposals).where(
         pr.site_id == site_id, pr.status == "accepted", pr.created_at >= since,
-        ~pr.id.in_(select(m.drafts.c.proposal_id).where(m.drafts.c.proposal_id.is_not(None))))).scalar() or 0
+        ~exists().where(m.drafts.c.proposal_id == pr.id))).scalar() or 0
     return int(accepted) + int(writing)
 
 
