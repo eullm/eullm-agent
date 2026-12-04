@@ -7,12 +7,12 @@ license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi==0.165.0",
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
     "sqlalchemy==2.1.9",
     "alembic==1.20.1",
     "psycopg[binary]==3.3.9",
     "feedparser==6.0.14",
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     "httpcore==1.0.9",
     "jinja2==3.1.6",
     "python-multipart==0.0.34",
