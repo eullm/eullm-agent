@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.39.14
+
+### Fixed
+
+- **Cambiare la priorità di una rubrica non riporta più in cima alla
+  pagina** (Francesco, 5 dicembre). Dopo il salvataggio la pagina torna al
+  riquadro «Rubriche decise dalla redazione», e così anche dopo «Togli»,
+  «Annulla l'ultimo cambio», «Spegni» e «Accendi».
+
 ## 0.39.13
 
 ### Fixed
