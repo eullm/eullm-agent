@@ -1706,8 +1706,8 @@ def register(app, ctx) -> None:
             else:
                 raise HTTPException(400, "unknown action")
         if not ok:
-            return done("/site?tab=auto", t("Niente da cambiare nelle rubriche."))
-        return done("/site?tab=auto", said)
+            return done("/site?tab=auto#h-rubrics", t("Niente da cambiare nelle rubriche."))
+        return done("/site?tab=auto#h-rubrics", said)
 
     @app.post("/ui/sites/{site_id}/analysis")
     def ui_analysis(site_id: int, on: str = Form(""), c: auth.Caller = Depends(ctx.need("owner"))):
