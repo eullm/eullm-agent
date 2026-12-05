@@ -584,11 +584,21 @@ def register(app, ctx) -> None:
                 UNION
                 SELECT f.archive_id FROM editor.sources f
                  WHERE f.status = 'active' AND f.shared IS NOT TRUE AND (f.site_id = :site OR f.site_id IS NULL)
-                   AND f.archive_id IS NOT NULL)
-            SELECT t.id, t.label,
-                   (SELECT score FROM editor.trend_scores ts WHERE ts.topic_id = t.id ORDER BY computed_at DESC LIMIT 1) AS hype,
-                   (SELECT score FROM editor.opportunity_scores o WHERE o.topic_id = t.id AND o.site_id = :site
-                     ORDER BY computed_at DESC LIMIT 1) AS opportunity,
+                   AND f.archive_id IS NOT NULL),
+            -- The week's topics ranked first, by their two scores alone, then
+            -- the details for the ones shown: computed for every topic of the
+            -- archive they made Trend e piano slow (2026-12-05).
+            ranked AS (
+                SELECT t.id, t.label, t.summary,
+                       (SELECT score FROM editor.trend_scores ts WHERE ts.topic_id = t.id ORDER BY computed_at DESC LIMIT 1) AS hype,
+                       (SELECT score FROM editor.opportunity_scores o WHERE o.topic_id = t.id AND o.site_id = :site
+                         ORDER BY computed_at DESC LIMIT 1) AS opportunity
+                FROM editor.topics t WHERE t.updated_at > :since
+                  -- Topics of the archive with news from a source the site follows.
+                  AND EXISTS (SELECT 1 FROM editor.topic_items ti JOIN editor.source_items si ON si.id = ti.item_id
+                              WHERE ti.topic_id = t.id AND si.source_id IN (SELECT source_id FROM followed))
+                ORDER BY opportunity DESC NULLS LAST, hype DESC NULLS LAST LIMIT :lim)
+            SELECT t.id, t.label, t.hype, t.opportunity,
                    (SELECT count(*) FROM editor.topic_items ti WHERE ti.topic_id = t.id) AS items,
                    (SELECT count(DISTINCT si.source_id) FROM editor.topic_items ti
                      JOIN editor.source_items si ON si.id = ti.item_id WHERE ti.topic_id = t.id) AS sources,
@@ -599,11 +609,8 @@ def register(app, ctx) -> None:
                      WHERE ti.topic_id = t.id ORDER BY si.published_at DESC NULLS LAST, si.id DESC LIMIT 1) AS headline,
                    (SELECT si.url FROM editor.topic_items ti JOIN editor.source_items si ON si.id = ti.item_id
                      WHERE ti.topic_id = t.id ORDER BY si.published_at DESC NULLS LAST, si.id DESC LIMIT 1) AS headline_url
-            FROM editor.topics t WHERE t.updated_at > :since
-              -- Topics of the archive with news from a source the site follows.
-              AND EXISTS (SELECT 1 FROM editor.topic_items ti JOIN editor.source_items si ON si.id = ti.item_id
-                          WHERE ti.topic_id = t.id AND si.source_id IN (SELECT source_id FROM followed))
-            ORDER BY opportunity DESC NULLS LAST, hype DESC NULLS LAST LIMIT :lim""").bindparams(
+            FROM ranked t
+            ORDER BY opportunity DESC NULLS LAST, hype DESC NULLS LAST""").bindparams(
             bindparam("since", type_=m.topics.c.updated_at.type)),
             {"site": site_id, "lim": limit, "since": datetime.now(UTC) - timedelta(days=7)}).all()
 
@@ -655,13 +662,24 @@ def register(app, ctx) -> None:
                 .join(si, si.c.id == pc.c.item_id).join(m.sources, m.sources.c.id == si.c.source_id)
                 .where(pc.c.proposal_id.in_(ids)).order_by(si.c.published_at.desc().nulls_last())).all():
             news.setdefault(n.proposal_id, []).append(n)
+        # What every row needs, read once for all of them: a query per
+        # proposal, and the site's articles read again for each one, made
+        # Trend e piano take 20 seconds with hundreds of proposals (2026-12-05).
+        topic_ids = sorted({r.topic_id for r in rows if r.topic_id is not None})
+        comps: dict[tuple[int, int], dict] = {}
+        for c in s.execute(select(o.c.topic_id, o.c.site_id, o.c.components)
+                           .where(o.c.topic_id.in_(topic_ids or [0]), o.c.site_id.in_({r.site_id for r in rows}))
+                           .order_by(o.c.computed_at.desc())).all():
+            comps.setdefault((c.topic_id, c.site_id), c.components or {})
+        counts = dict(s.execute(select(m.topic_items.c.topic_id, func.count(func.distinct(si.c.source_id)))
+                                .join(si, si.c.id == m.topic_items.c.item_id)
+                                .where(m.topic_items.c.topic_id.in_(topic_ids or [0]))
+                                .group_by(m.topic_items.c.topic_id)).all())
+        site_posts = {sid: oppo.site_posts(s, sid) for sid in {r.site_id for r in rows}}
         out = {}
         for r in rows:
-            comp = s.execute(select(o.c.components).where(o.c.topic_id == r.topic_id, o.c.site_id == r.site_id)
-                             .order_by(o.c.computed_at.desc()).limit(1)).scalar() or {}
-            sources = s.execute(select(func.count(func.distinct(si.c.source_id)))
-                                .join(m.topic_items, m.topic_items.c.item_id == si.c.id)
-                                .where(m.topic_items.c.topic_id == r.topic_id)).scalar() or 0
+            comp = comps.get((r.topic_id, r.site_id)) or {}
+            sources = counts.get(r.topic_id) or 0
             model = r.generated_by == "model"
             cited = news.get(r.id, [])
             if model and r.angle:
@@ -693,7 +711,7 @@ def register(app, ctx) -> None:
             if model and r.why_now:
                 today.append(r.why_now)
             # The site's own articles it could complete, or one it should rather update.
-            posts = oppo.related_posts(s, r.site_id, [r.title] + [n.title for n in cited])
+            posts = oppo.related_posts(s, r.site_id, [r.title] + [n.title for n in cited], posts=site_posts[r.site_id])
             update = posts[0] if posts and posts[0]["score"] >= oppo.UPDATE_SIMILARITY else None
             opp = round(r.opportunity or 0)
             hype = None if r.hype is None else round(r.hype)
@@ -1973,8 +1991,8 @@ def register(app, ctx) -> None:
             dots = [t for t in topics if t.hype is not None and t.opportunity is not None]
             # Every proposal waiting for a yes (the Desk counts them all), and
             # the latest of those being written or written.
-            plan = (list(proposal_rows(s, site.id, ("proposed",), 500))
-                    + list(proposal_rows(s, site.id, ("accepted", "drafted"), 20))) if site else []
+            offered = list(proposal_rows(s, site.id, ("proposed",), 500)) if site else []
+            plan = offered + list(proposal_rows(s, site.id, ("accepted", "drafted"), 20)) if site else []
             waiting = sum(1 for p in plan if p.status == "proposed")
             # Written drafts stay in the plan for a week, then live under Bozze.
             week = datetime.now(UTC) - timedelta(days=7)
@@ -1995,7 +2013,6 @@ def register(app, ctx) -> None:
                     if (fit.get(x["topic_id"]) or 0) >= props.MIN_OPPORTUNITY and x["topic_id"] in close \
                             and len(moment) < 3:
                         moment.append(dict(x, opportunity=fit[x["topic_id"]]))
-                offered = proposal_rows(s, site.id, ("proposed",), 500)
                 for x in moment:
                     x["titles"] = [p for p in offered if p.topic_id == x["topic_id"]]
                 shown = {p.id for x in moment for p in x["titles"]}
@@ -2012,7 +2029,17 @@ def register(app, ctx) -> None:
                           dots=dots, plan=plan, explained=explained, briefing_hour=hour, can_draft=ctx.core is not None,
                           writing=draft_jobs(s, [p.id for p in plan if p.status == "accepted" and not p.draft_id]),
                           snap=snap, day=day, moment=moment, waiting=waiting if site else 0,
-                          local=lambda at: at.astimezone(zone(s)))
+                          local=lambda at: at.astimezone(zone(s)), ago=waited)
+
+    def waited(at) -> str:
+        """How long a proposal has been waiting (Francesco 2026-12-05: 44
+        proposals waiting, but since when?)."""
+        if at is None:
+            return ""
+        at = at if at.tzinfo else at.replace(tzinfo=UTC)
+        hours = max(0, int((datetime.now(UTC) - at).total_seconds() // 3600))
+        return t("arrivata {ago}", ago=t("meno di un'ora fa") if hours < 1 else t("{n} ore fa", n=hours)
+                 if hours < 48 else t("{n} giorni fa", n=hours // 24))
 
     @app.get("/index", response_class=HTMLResponse)
     def news_index(request: Request, at: int | None = None, section: str = "", c: auth.Caller = Depends(viewer)):

@@ -2283,7 +2283,7 @@
  "Sei tu": "C'est vous",
  "Senza abbonamento": "Sans abonnement",
  "Senza redazione": "Sans rédaction",
- "Soglia 50 su entrambi i punteggi. Si scrive da «Scrivi ora» e «Nicchia utile».": "Seuil 50 sur les deux scores. On écrit à partir de « Écrire maintenant » et « Niche utile ».",
+ "Soglia 50 su entrambi i punteggi. Si scrive da «Scrivi ora» e «Nicchia utile».": "Seuil 50 sur les deux scores. On écrit à partir de « L'écrire maintenant » et « Niche utile ».",
  "Solo diretti": "Directs seulement",
  "Tutte le lingue": "Toutes les langues",
  "Tutti": "Tous",
@@ -3144,5 +3144,9 @@
  "Secondi di video al mese": "Secondes de vidéo par mois",
  "Ogni video consuma la sua durata: 900 secondi sono circa 30 video da 30 secondi o 15 da 60.": "Chaque vidéo consomme sa propre durée : 900 secondes font environ 30 vidéos de 30 secondes ou 15 de 60.",
  "{n} secondi di video al mese": "{n} secondes de vidéo par mois",
- "Secondi di video del piano questo mese: {used} su {n}, ne restano {left}. Ogni video consuma la sua durata.": "Secondes de vidéo du forfait ce mois-ci : {used} sur {n}, il en reste {left}. Chaque vidéo consomme sa propre durée."
+ "Secondi di video del piano questo mese: {used} su {n}, ne restano {left}. Ogni video consuma la sua durata.": "Secondes de vidéo du forfait ce mois-ci : {used} sur {n}, il en reste {left}. Chaque vidéo consomme sa propre durée.",
+ "La redazione automatica sceglie fra le proposte delle ultime 36 ore quelle da scrivere; le altre si chiudono da sole. Puoi comunque scriverne una tu con «Scrivila ora».": "La rédaction automatique choisit parmi les propositions des dernières 36 heures celles à écrire ; les autres se ferment d'elles-mêmes. Vous pouvez quand même en faire écrire une avec « L'écrire maintenant ».",
+ "{n}: le sceglie la redazione automatica": "{n} : la rédaction automatique les choisit",
+ "Ogni riga è l'idea di un articolo, non l'articolo. Su questo sito decide la redazione automatica: sceglie da sola fra le proposte delle ultime 36 ore, scrive le bozze, le fa controllare dal caporedattore AI e le pubblica; le proposte che non sceglie si chiudono da sole dopo 36 ore. Non serve il tuo sì: con «Scrivila ora» fai scrivere subito una proposta che ti interessa. Opportunità (0-100) dice quanto il tema conviene a questo sito, Hype (0-100) quanto se ne parla nel settore.": "Chaque ligne est l'idée d'un article, pas l'article. Sur ce site, c'est la rédaction automatique qui décide : elle choisit elle-même parmi les propositions des dernières 36 heures, écrit les brouillons, les fait vérifier par le rédacteur en chef IA et les publie ; les propositions qu'elle ne choisit pas se ferment d'elles-mêmes après 36 heures. Votre accord n'est pas nécessaire : « L'écrire maintenant » fait écrire tout de suite une proposition qui vous intéresse. Opportunité (0-100) indique à quel point le sujet convient à ce site, Hype (0-100) à quel point le secteur en parle.",
+ "arrivata {ago}": "arrivée {ago}"
 }

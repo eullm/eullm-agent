@@ -95,23 +95,34 @@ UPDATE_SIMILARITY = 0.6
 RELATED_SIMILARITY = 0.2
 
 
-def _alike(title: str, h_title: str, h_sig: list[int]) -> float:
+def _alike(title: str, h_title: str, h_sig: list[int], sig: list[int] | None = None) -> float:
     terms, h_terms = _terms(title), _terms(h_title)
     common = len(terms & h_terms)
     overlap = common / min(len(terms), len(h_terms)) if terms and h_terms and common >= 3 else 0
-    return max(similarity(minhash(title), h_sig), overlap)
+    return max(similarity(minhash(title) if sig is None else sig, h_sig), overlap)
 
 
-def related_posts(s, site_id: int, titles: list[str], limit: int = 3) -> list[dict]:
+def site_posts(s, site_id: int) -> list:
+    """The site's own articles, for related_posts: read once for a page
+    that compares many proposals with them."""
+    sp = m.site_posts.c
+    return s.execute(select(sp.title, sp.url, sp.minhash, sp.published_at).where(sp.site_id == site_id)).all()
+
+
+def related_posts(s, site_id: int, titles: list[str], limit: int = 3, posts: list | None = None) -> list[dict]:
     """The site's own articles closest to a proposal (its title and the
-    news it cites), most alike first: what it could complete, or update."""
+    news it cites), most alike first: what it could complete, or update.
+    `posts` is site_posts() already read; the signature of each title is
+    computed once, not once per article (Trend e piano took 20 seconds,
+    2026-12-05)."""
     titles = [x for x in titles if x][:4]
     if not titles:
         return []
-    sp = m.site_posts.c
+    sigs = [(t, minhash(t)) for t in titles]
     out = []
-    for r in s.execute(select(sp.title, sp.url, sp.minhash, sp.published_at).where(sp.site_id == site_id)).all():
-        score = max(_alike(t, r.title, list(r.minhash)) for t in titles)
+    for r in site_posts(s, site_id) if posts is None else posts:
+        h_sig = list(r.minhash)
+        score = max(_alike(t, r.title, h_sig, sig) for t, sig in sigs)
         if score >= RELATED_SIMILARITY:
             out.append({"title": r.title, "url": r.url, "published_at": r.published_at, "score": round(score, 3)})
     return sorted(out, key=lambda x: -x["score"])[:limit]

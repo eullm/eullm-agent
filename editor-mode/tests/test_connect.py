@@ -504,3 +504,25 @@ def test_the_connection_shows_the_recipes_folder_and_its_categories(db, tenant, 
             "kind": "github", "address": "me/site", "secret": "github_pat_x", "host": ""})
     assert ok.status_code == 200 and "Cartella delle ricette" in ok.text
     assert "content/ricette" in ok.text and "I Primi" in ok.text
+
+
+def test_the_plan_of_an_automatic_site_says_who_decides_and_since_when(db, tenant):
+    """Francesco 2026-12-05: "44 proposte in attesa del tuo sì", but the
+    automatic newsroom decides, and since when are they waiting?"""
+    from datetime import UTC, datetime, timedelta
+
+    from editor import autopilot, profile as prof
+
+    c = logged_in(db, tenant, "owner")
+    _, site_id = approved_draft(db, tenant)
+    with db.tenant(tenant) as s:
+        assert prof.approved_profile(s, site_id) is not None
+        s.execute(text("UPDATE editor.proposals SET status = 'proposed', created_at = :t WHERE site_id = :s"),
+                  {"t": datetime.now(UTC) - timedelta(hours=5), "s": site_id})
+    page = c.get("/trends").text
+    assert "in attesa del tuo sì" in page and "arrivata 5 ore fa" in page
+    with db.tenant(tenant) as s:
+        autopilot.save(s, site_id, {"enabled": True, "per_day": 6})
+    page = c.get("/trends").text
+    assert "in attesa del tuo sì" not in page and "le sceglie la redazione automatica" in page
+    assert "Su questo sito decide la redazione automatica" in page and "arrivata 5 ore fa" in page
