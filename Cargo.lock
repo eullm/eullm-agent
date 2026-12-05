@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "eullm-agent"
-version = "0.39.12"
+version = "0.39.13"
 dependencies = [
  "anyhow",
  "async-trait",

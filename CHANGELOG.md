@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.39.13
+
+### Fixed
+
+- **Trend e piano si apre subito** (Francesco, 5 dicembre: "impiega anche
+  20 secondi prima di mostrarmi la pagina"). Non erano gli indici: per ogni
+  proposta del piano la pagina rileggeva tutti gli articoli del sito e
+  ricalcolava la firma del titolo della proposta per ciascuno, per cercare
+  gli articoli simili. Ora gli articoli si leggono una volta e la firma si
+  calcola una volta per titolo: con 64 proposte e 1.500 articoli si passa
+  da 57 secondi a 1,2. Anche i punteggi e il numero di fonti delle
+  proposte si leggono con una query sola, invece di due per ogni
+  proposta, e dei temi della settimana si calcolano i dettagli solo per i
+  60 mostrati, non per tutti quelli dell'archivio.
+
+### Changed
+
+- **Con la redazione automatica il piano dice chi decide** (Francesco, 5
+  dicembre: "44 proposte in attesa di un sì ma non dice da quando sono lì
+  e chi dovrebbe decidere"). Al posto di «44 proposte in attesa del tuo
+  sì» c'è «44 proposte: le sceglie la redazione automatica», e «Come
+  funziona il piano» spiega che sceglie lei fra le proposte delle ultime
+  36 ore, che quelle non scelte si chiudono da sole dopo 36 ore e che con
+  «Scrivila ora» se ne fa scrivere subito una. Ogni proposta dice da
+  quando aspetta («arrivata 5 ore fa»), anche sui siti senza redazione
+  automatica.
+
 ## 0.39.12
 
 ### Fixed
