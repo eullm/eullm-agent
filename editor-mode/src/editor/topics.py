@@ -45,19 +45,34 @@ def _match(terms: set[str], cluster_terms: set[str]) -> float:
 
 def assign(items: list[tuple[int, str, str]], clusters: list[Cluster]) -> list[Cluster]:
     """Greedy single pass: each item joins the best matching cluster or opens
-    a new one. `items` are (id, title, summary); clusters may be preloaded."""
+    a new one (on a tie, the latest cluster). `items` are (id, title,
+    summary); clusters may be preloaded. Only the clusters sharing a word
+    with the item are looked at: comparing every item with each of the
+    week's topics kept the hourly collection busy (2026-12-06)."""
+    where: dict[str, list[int]] = {}  # term -> clusters (by position) that have it
+    for n, c in enumerate(clusters):
+        for term in c.terms:
+            where.setdefault(term, []).append(n)
     for item_id, title, summary in items:
         terms = item_terms(title, summary)
-        best, best_score = None, MATCH
-        for c in clusters:
-            score = _match(terms, c.terms)
+        shared: dict[int, int] = {}
+        for term in terms:
+            for n in where.get(term, ()):
+                shared[n] = shared.get(n, 0) + 1
+        best_n, best_score = None, MATCH
+        for n in sorted(shared):
+            k = shared[n]
+            score = k / len(terms) if k >= MIN_SHARED else 0.0
             if score >= best_score:
-                best, best_score = c, score
-        if best is None:
-            best = Cluster(set())
-            clusters.append(best)
+                best_n, best_score = n, score
+        if best_n is None:
+            best_n = len(clusters)
+            clusters.append(Cluster(set()))
+        best = clusters[best_n]
         best.item_ids.append(item_id)
         best.titles.append(title)
+        for term in terms - best.terms:
+            where.setdefault(term, []).append(best_n)
         best.terms |= terms
     return clusters
 

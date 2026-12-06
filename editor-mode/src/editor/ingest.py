@@ -16,7 +16,7 @@ from . import repo
 from .collectors import COLLECTORS, Item, SourceSpec
 from .core_fetch import CoreTrouble
 from .db import Database
-from .dedup import find_duplicate, minhash
+from .dedup import SignatureIndex, minhash
 from .i18n import N_
 from .normalize import canonical_url, content_hash, sha256_hex
 from .progress import step
@@ -50,15 +50,24 @@ def numeric_metrics(metrics: dict) -> dict:
     return {k: v for k, v in metrics.items() if isinstance(v, Number) and not isinstance(v, bool)}
 
 
-def store_items(s, tenant_id: str, source_id: int, items: list[Item], report: SourceReport) -> None:
-    candidates = repo.recent_signatures(s)
+def store_items(s, tenant_id: str, source_id: int, items: list[Item], report: SourceReport,
+                candidates: SignatureIndex | None = None) -> None:
+    """`candidates`: the recent signatures, read once for a whole collection
+    run (collect_archive) instead of once per source."""
+    if not items:
+        return
+    if candidates is None:
+        candidates = SignatureIndex(repo.recent_signatures(s))
+    si = m.source_items.c
+    hashes = {it.url: sha256_hex(canonical_url(it.url)) for it in items}
+    # The items the archive has already, in one query: a feed brings back mostly those.
+    known = {r.url_hash: (r.id, r.metrics) for r in s.execute(
+        select(si.id, si.url_hash, si.metrics).where(si.url_hash.in_(set(hashes.values())))).all()}
     for it in items:
         canon = canonical_url(it.url)
-        uhash = sha256_hex(canon)
+        uhash = hashes[it.url]
         chash = content_hash(it.title, it.summary)
-        existing = s.execute(
-            select(m.source_items.c.id).where(m.source_items.c.url_hash == uhash)
-        ).scalar()
+        existing, metrics = known.get(uhash, (None, None))
         if existing is None:
             # Only a new item needs its signature: a feed brings back mostly known ones.
             sig = minhash(f"{it.title} {it.summary}")
@@ -67,7 +76,7 @@ def store_items(s, tenant_id: str, source_id: int, items: list[Item], report: So
                 .where(m.source_items.c.content_hash == chash, m.source_items.c.duplicate_of.is_(None))
                 .limit(1)
             ).scalar()
-            dup = same or find_duplicate(sig, candidates)
+            dup = same or candidates.find(sig)
             item_id = s.execute(
                 insert(m.source_items)
                 .values(
@@ -78,16 +87,19 @@ def store_items(s, tenant_id: str, source_id: int, items: list[Item], report: So
                 )
                 .returning(m.source_items.c.id)
             ).scalar_one()
+            known[uhash] = (item_id, it.metrics)
             report.new += 1
             if dup:
                 report.duplicates += 1
             else:
-                candidates.append((item_id, sig))
+                candidates.add(item_id, sig)
         else:
             item_id = existing
-            s.execute(
-                m.source_items.update().where(m.source_items.c.id == item_id).values(metrics=it.metrics)
-            )
+            # Written only when they changed: a row rewritten every hour for
+            # nothing is a new row version for PostgreSQL to clean up.
+            if (metrics or {}) != (it.metrics or {}):
+                s.execute(m.source_items.update().where(si.id == item_id).values(metrics=it.metrics))
+                known[uhash] = (item_id, it.metrics)
         nums = numeric_metrics(it.metrics)
         if nums:
             s.execute(insert(m.observations).values(tenant_id=tenant_id, item_id=item_id, metrics=nums))
@@ -113,6 +125,7 @@ def collect_archive(db: Database, archive: str, client: httpx.Client, only: set[
         repo.rescue_sources(s)
         sources = repo.active_sources(s, only)
     failed: list[tuple[int, str, bool]] = []
+    candidates: SignatureIndex | None = None
     for n, src in enumerate(sources, 1):
         step(N_("Lettura delle fonti: {n} di {total} ({name})"), n=n, total=len(sources), name=src.name)
         r = SourceReport(src.id, src.name)
@@ -133,7 +146,9 @@ def collect_archive(db: Database, archive: str, client: httpx.Client, only: set[
             continue
         r.fetched, r.not_modified = len(result.items), result.not_modified
         with db.tenant(tenant_id) as s:
-            store_items(s, tenant_id, src.id, result.items, r)
+            if candidates is None and result.items:
+                candidates = SignatureIndex(repo.recent_signatures(s))
+            store_items(s, tenant_id, src.id, result.items, r, candidates)
             dates = [i.published_at for i in result.items if i.published_at]
             repo.mark_source(
                 s, src.id, etag=result.etag, last_modified=result.last_modified, newest=max(dates, default=None)
