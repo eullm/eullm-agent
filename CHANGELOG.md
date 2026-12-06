@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.39.15
+
+### Fixed
+
+- **Il worker non resta più all'80-100% di CPU** (Francesco, 5-6 dicembre:
+  "postgres continua a stare al 100%", poi il processo `editor worker`
+  all'83%). Il lavoro andava nella raccolta oraria, in Python:
+  - per riconoscere i doppioni ogni notizia nuova era confrontata con le
+    5.000 notizie delle ultime due settimane, e quelle 5.000 venivano
+    rilette dal database per ogni fonte. Ora si leggono una volta per giro
+    e un indice per somiglianza confronta solo le notizie che si
+    assomigliano: per 350 notizie da 3,3 secondi a 0,07, stessi doppioni
+    trovati;
+  - la ricerca dei temi confrontava ogni notizia con tutti i temi della
+    settimana. Ora guarda solo i temi che hanno parole in comune con la
+    notizia: 1.500 notizie su 8.000 temi da 5 secondi a 0,2, stesso
+    risultato;
+  - le notizie già note si cercano con una query per fonte, non una per
+    notizia, e le loro metriche si riscrivono solo se sono cambiate.
+
 ## 0.39.14
 
 ### Fixed
