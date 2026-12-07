@@ -508,6 +508,39 @@ def section_cap(cfg: dict, section: str | None = None) -> int | None:
     return max(1, round(base * w))
 
 
+def weight_of(cfg: dict, section: str | None) -> float:
+    """The priority of a section this week (1.0 normal): the newsroom's
+    weight or the owner's fixed one, matched without case."""
+    if not section:
+        return 1.0
+    low = section.strip().lower()
+    return next((float(w) for x, w in (cfg.get("section_weights") or {}).items() if x.lower() == low), 1.0)
+
+
+def priority_lines(body: dict | None) -> list[str]:
+    """The priorities of the sections, for the prompts that plan the
+    proposals: a priority is a pull, not only a limit (Francesco 2026-12-07:
+    AI at 150%, everything else lower, and the day still went to Israel
+    while everybody wrote about a new AI model)."""
+    cfg = settings_of(body)
+    secs = sections_of(cfg)
+    if len(secs) < 2:
+        return []
+    ws = {x: weight_of(cfg, x) for x in secs}
+    if len(set(ws.values())) < 2:
+        return []
+    order = sorted(secs, key=lambda x: -ws[x])
+    parts = [f"{x} {round(ws[x] * 100)}%" for x in order]
+    top = [x for x in order if ws[x] > 1.0] or [order[0]]
+    low = [x for x in order if ws[x] < 1.0]
+    out = [f"Priority of the sections this week (100% normal): {', '.join(parts)}. "
+           f"Most of the ideas go to {', '.join(top)}: the news of those sections that the most outlets tell come "
+           f"first, even over bigger stories of the others."]
+    if low:
+        out.append(f"Low priority: {', '.join(low)}: only their very biggest story of the day, if any.")
+    return out
+
+
 def section_of(cfg: dict, name: str | None) -> str | None:
     """The site's section `name` says, as the site writes it, or None."""
     name = (name or "").strip().lower()
@@ -590,6 +623,11 @@ def choose(s, site_id: int, cfg: dict, now: datetime, n: int, minimum: float | N
         pr.site_id == site_id, pr.status == "proposed", pr.created_at >= now - timedelta(hours=36),
         pr.opportunity >= (cfg["min_opportunity"] * OPPORTUNITY_FLOOR if minimum is None else minimum))
         .order_by(pr.opportunity.desc(), pr.id.desc()).limit(CHOOSE_FROM)).all()
+    # The priority of a section weighs on the order, not only on its daily limit (Francesco
+    # 2026-12-07: AI fixed at 150% and the rest lower, and the day still opened with Mondo and
+    # Economia): opportunity times the section's weight, the best first.
+    rows = sorted(rows, key=lambda r: (-(r.opportunity or 0) * weight_of(
+        cfg, section_of(cfg, (r.basis or {}).get("section"))), -r.id))
     out, fewer = [], []
     for r in rows:
         if len(out) >= n:

@@ -205,7 +205,7 @@ def _score(c: Candidate, new: float) -> float:
 
 
 def _prompt(profile: dict, cands: list[Candidate], learned: list[str] | None = None) -> str:
-    from .autopilot import sections_of, settings_of
+    from .autopilot import priority_lines, sections_of, settings_of
 
     style = profile.get("style", {})
     lines = [
@@ -215,6 +215,7 @@ def _prompt(profile: dict, cands: list[Candidate], learned: list[str] | None = N
         f"Tone: {style.get('tone') or 'not determined'}",
         f"Subtopics: {', '.join(s['name'] for s in profile.get('subtopics', []))}",
         *([f"Sections of the site: {', '.join(secs)}"] if (secs := sections_of(settings_of(profile))) else []),
+        *priority_lines(profile),
         *(learned or []),
         "News:",
     ]
