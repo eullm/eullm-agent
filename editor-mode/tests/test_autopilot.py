@@ -910,6 +910,35 @@ def test_one_section_keeps_to_its_share_of_the_day(db, tenant):
         assert sorted(r.basis["section"] for r in ap.choose(s, site_id, cfg, now, 10)) == ["Mondo", "Scienza"]
 
 
+def test_a_section_with_priority_goes_first(db, tenant):
+    """Francesco 2026-12-07, aitoday.it: Intelligenza artificiale fixed at
+    150%, the rest lower, and the day still opened with Israel. The priority
+    weighs on the order, and the planner is told it."""
+    cfg = {**ap.settings_of(None), "sections": ["Mondo", "Intelligenza artificiale"], "per_day": 2,
+           "min_sources": 0, "min_opportunity": 0,
+           "section_weights": {"Mondo": 0.25, "Intelligenza artificiale": 1.5}}
+    assert ap.weight_of(cfg, "intelligenza artificiale") == 1.5 and ap.weight_of(cfg, None) == 1.0
+    lines = ap.priority_lines({"settings": {"auto": {"sections": cfg["sections"]},
+                                            "rubrics": {"pinned": cfg["section_weights"]}}})
+    assert "Intelligenza artificiale 150%" in lines[0] and "Mondo" in lines[1]
+    assert ap.priority_lines({"settings": {"auto": {"sections": cfg["sections"]}}}) == []
+    site_id = setup_site(db, tenant)
+    props.propose(db, tenant, site_id, opp.score_site(db, tenant, site_id), None, limit=5)
+    now = datetime(2026, 12, 7, 9, tzinfo=UTC)
+    stories = [("Israele annuncia l'uccisione di un capo di Hamas", "Mondo", 90),
+               ("Corteo a Roma per la sanita pubblica", "Mondo", 85),
+               ("Esce Qwen4 35B, modello aperto", "Intelligenza artificiale", 70)]
+    with db.tenant(tenant) as s:
+        first = s.execute(select(m.proposals).where(m.proposals.c.site_id == site_id)).first()
+        s.execute(m.proposals.delete().where(m.proposals.c.site_id == site_id))
+        for title, section, o in stories:
+            s.execute(insert(m.proposals).values(
+                tenant_id=tenant, site_id=site_id, topic_id=first.topic_id, profile_id=first.profile_id,
+                opportunity=o, title=title, angle="", format="news", generated_by="model", status="proposed",
+                created_at=now, basis={"kind": "news", "section": section}))
+        assert ap.choose(s, site_id, cfg, now, 1)[0].title.startswith("Esce Qwen4")
+
+
 def test_a_cover_that_fails_is_tried_again_then_drawn_after_the_article_is_out(db, tenant, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
     monkeypatch.setattr(ap, "COVER_WAITS", (0, 0))

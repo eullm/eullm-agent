@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.39.16
+
+### Fixed
+
+- **La priorità di una rubrica ora conta nella scelta, non solo come
+  tetto** (Francesco, 7 dicembre: Intelligenza artificiale fissata al 150%,
+  il resto più in basso, e la giornata di aitoday.it è uscita con Israele,
+  il corteo di Roma e Manchester United mentre tutti scrivevano del nuovo
+  modello Qwen). Prima la priorità moltiplicava solo il massimo di articoli
+  per rubrica: un tetto, che non spingeva avanti nulla, mentre la scelta
+  andava per sola opportunità, dove le notizie di Mondo, raccontate da più
+  testate, vincevano sempre. Ora:
+  - la redazione automatica sceglie per opportunità per priorità: una
+    notizia di IA a 70 con priorità 150% passa davanti a una di Mondo a 90
+    con priorità 25%;
+  - chi prepara le proposte (dalle notizie e dai temi) riceve le priorità
+    della settimana e porta più idee alle rubriche alte, solo la notizia
+    più grande del giorno per quelle basse;
+  - il tetto per rubrica resta com'era.
+  La spiegazione sotto le rubriche in Sito e profilo dice le due cose.
+
 ## 0.39.15
 
 ### Fixed
