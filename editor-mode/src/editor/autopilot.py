@@ -535,7 +535,8 @@ def priority_lines(body: dict | None) -> list[str]:
     low = [x for x in order if ws[x] < 1.0]
     out = [f"Priority of the sections this week (100% normal): {', '.join(parts)}. "
            f"Most of the ideas go to {', '.join(top)}: the news of those sections that the most outlets tell come "
-           f"first, even over bigger stories of the others."]
+           f"first, even over bigger stories of the others. A story that fits two sections goes under the one "
+           f"with the higher priority."]
     if low:
         out.append(f"Low priority: {', '.join(low)}: only their very biggest story of the day, if any.")
     return out
@@ -545,6 +546,23 @@ def section_of(cfg: dict, name: str | None) -> str | None:
     """The site's section `name` says, as the site writes it, or None."""
     name = (name or "").strip().lower()
     return next((x for x in sections_of(cfg) if x.lower() == name), None) if name else None
+
+
+def filed_under(db, tenant_id: str, d, cfg: dict, said: str | None) -> str | None:
+    """The section an article of the automatic newsroom goes under: the one
+    it was chosen for, which the day's limits and priorities counted, unless
+    the editor-in-chief puts it under a section of higher priority
+    (Francesco 2026-12-08: Mondo at 25% and still three a day, because the
+    writer and the editor-in-chief filed the stories again on their own)."""
+    said = section_of(cfg, said)
+    planned = None
+    if d.proposal_id:
+        with db.tenant(tenant_id) as s:
+            basis = s.execute(select(m.proposals.c.basis).where(m.proposals.c.id == d.proposal_id)).scalar()
+        planned = section_of(cfg, (basis or {}).get("section"))
+    if planned and (not said or weight_of(cfg, said) <= weight_of(cfg, planned)):
+        return planned
+    return said
 
 
 def mix_today(s, site_id: int, since: datetime, now: datetime) -> tuple[dict[str, int], dict[str, int]]:
@@ -1317,7 +1335,7 @@ def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, transla
                 out["cut"] = out.get("cut", 0) + len(verdict["cut"])
                 if d.status == "needs_review" or cited < need:
                     fixable += verdict["problems"] or [t("dopo i tagli l'articolo non supera i controlli", lang)]
-        section = None if evening else next((x for x in sections_of(cfg) if x.lower() == verdict["section"].lower()), None)
+        section = None if evening else filed_under(db, tenant_id, d, cfg, verdict["section"])
         if section:  # the site files the article under it
             with db.tenant(tenant_id) as s:
                 s.execute(update(m.drafts).where(m.drafts.c.id == draft_id).values(

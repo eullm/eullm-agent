@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.39.17
+
+### Fixed
+
+- **Le percentuali delle rubriche ora valgono anche per la rubrica sotto
+  cui esce l'articolo** (Francesco, 8 dicembre: Mondo fissato al 25% e
+  comunque tre articoli in mattinata, nessuno di Intelligenza artificiale).
+  La rubrica veniva decisa tre volte: da chi prepara la proposta (quella
+  che contano i limiti del giorno), da chi scrive e, alla fine, dal
+  caporedattore AI, che poteva rimettere l'articolo sotto Mondo anche se
+  Mondo era già pieno. Ora l'articolo esce sotto la rubrica per cui è stato
+  scelto; il caporedattore può spostarlo solo verso una rubrica con
+  priorità più alta (per esempio da Tecnologia a Intelligenza artificiale).
+- Chi prepara le proposte sa che una notizia buona per due rubriche va in
+  quella con la priorità più alta: una notizia su Anthropic e OpenAI va in
+  Intelligenza artificiale, non in Tecnologia.
+
 ## 0.39.16
 
 ### Fixed
