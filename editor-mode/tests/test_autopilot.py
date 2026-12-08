@@ -939,6 +939,26 @@ def test_a_section_with_priority_goes_first(db, tenant):
         assert ap.choose(s, site_id, cfg, now, 1)[0].title.startswith("Esce Qwen4")
 
 
+def test_an_article_stays_under_the_section_it_was_chosen_for(db, tenant):
+    """Francesco 2026-12-08: Mondo at 25% and three a day. The section the
+    day's limits counted is the one the article goes under, unless the
+    editor-in-chief moves it to a section of higher priority."""
+    from types import SimpleNamespace
+
+    cfg = {**ap.settings_of(None), "sections": ["Mondo", "Economia", "Intelligenza artificiale"],
+           "section_weights": {"Mondo": 0.25, "Economia": 0.25, "Intelligenza artificiale": 1.5}}
+    site_id = setup_site(db, tenant)
+    props.propose(db, tenant, site_id, opp.score_site(db, tenant, site_id), None, limit=1)
+    with db.tenant(tenant) as s:
+        pid = s.execute(select(m.proposals.c.id).where(m.proposals.c.site_id == site_id)).scalars().first()
+        s.execute(update(m.proposals).where(m.proposals.c.id == pid).values(basis={"section": "Economia"}))
+    d = SimpleNamespace(proposal_id=pid)
+    assert ap.filed_under(db, tenant, d, cfg, "Mondo") == "Economia"
+    assert ap.filed_under(db, tenant, d, cfg, None) == "Economia"
+    assert ap.filed_under(db, tenant, d, cfg, "intelligenza artificiale") == "Intelligenza artificiale"
+    assert ap.filed_under(db, tenant, SimpleNamespace(proposal_id=None), cfg, "mondo") == "Mondo"
+
+
 def test_a_cover_that_fails_is_tried_again_then_drawn_after_the_article_is_out(db, tenant, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
     monkeypatch.setattr(ap, "COVER_WAITS", (0, 0))
