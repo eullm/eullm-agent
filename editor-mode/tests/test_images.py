@@ -261,3 +261,28 @@ def test_a_translation_points_at_the_original_image_instead_of_copying_it(db, te
         stored = s.execute(select(m.draft_images.c.content, m.draft_images.c.same_as)
                            .where(m.draft_images.c.draft_id == tid)).first()
         assert bytes(stored.content) == JPEG and stored.same_as is None
+
+
+def test_heavy_covers_are_stored_light(db, tenant):
+    """Backups of 829 MB (2026-12-11): covers kept as the generator made them."""
+    import io
+
+    from PIL import Image
+    from sqlalchemy import insert, select
+
+    from editor import images
+    from editor import models as m
+
+    noise = Image.effect_noise((1536, 1024), 80).convert("RGB")
+    buf = io.BytesIO()
+    noise.save(buf, "PNG")
+    heavy = buf.getvalue()
+    assert len(heavy) > images.LIGHT
+    did, _ = approved_draft(db, tenant)
+    with db.tenant(tenant) as s:
+        s.execute(insert(m.draft_images).values(tenant_id=tenant, draft_id=did, token="a", prompt="p", model="x",
+                                                mime="image/png", width=1536, height=1024, content=heavy))
+        assert images.lighten(s) == 1
+        row = s.execute(select(m.draft_images).where(m.draft_images.c.draft_id == did)).one()
+        assert row.mime == "image/jpeg" and len(row.content) < len(heavy) and row.width == 1536
+        assert images.lighten(s) == 0

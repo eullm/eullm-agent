@@ -153,6 +153,8 @@ def register(app, ctx) -> None:
             if im is not None and getattr(im, "key", None) and getattr(im, "key", None) == getattr(vm, "key", None):
                 out.append(t("Video e copertine usano la stessa chiave OpenRouter: se i video la esauriscono, "
                              "gli articoli escono senza immagine. Metti una chiave a parte in Impostazioni › Chiave OpenRouter dei video."))
+        if late := backups.warning(updates.folder(ctx.updates_dir)):
+            out.append(t(late[0], **late[1]))
         return out
 
     def link(request: Request, token: str) -> str:

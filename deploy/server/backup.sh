@@ -1,7 +1,9 @@
 #!/bin/sh
 # One dated archive of the installation: the database (pg_dump, taken while
 # everything runs) plus .env, core.yaml, compose.yaml and initdb/, enough to
-# restore it here or on a new server. Guide: BACKUP.md.
+# restore it here or on a new server. When present, also compose.override.yaml,
+# update.sh, this script and the console's backup settings (updates/backup.*),
+# so a new server gets back the same updates and backups. Guide: BACKUP.md.
 #
 #   BACKUP_DIR    where the archives go     (default: ./backup)
 #   BACKUP_OWNER  user:group owning them    (default: unchanged)
@@ -19,6 +21,16 @@ umask 077
 mkdir -p "$dir"
 docker compose exec -T postgres pg_dump -U postgres -Fc eullm > "$tmp/eullm.dump"
 cp -a .env core.yaml compose.yaml initdb "$tmp/"
+for f in compose.override.yaml update.sh backup.sh; do
+  [ ! -f "$f" ] || cp -a "$f" "$tmp/"
+done
+# updates/ is written by the dashboard's user: plain files only, never a link
+# (root would copy what it points to).
+for f in backup.conf backup.json; do
+  if [ -f "updates/$f" ] && [ ! -L "updates/$f" ]; then
+    mkdir -p "$tmp/updates" && cp -pP "updates/$f" "$tmp/updates/"
+  fi
+done
 tar czf "$dir/$name-$stamp.tgz.part" -C "$tmp" .
 mv "$dir/$name-$stamp.tgz.part" "$dir/$name-$stamp.tgz"
 chmod 700 "$dir"; chmod 600 "$dir/$name-$stamp.tgz"

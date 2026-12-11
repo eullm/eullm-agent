@@ -28,7 +28,7 @@ import struct
 import time
 
 import httpx
-from sqlalchemy import case, delete, insert, select, text
+from sqlalchemy import case, delete, func, insert, select, text, update
 
 from . import models as m
 from . import credits, usage
@@ -183,6 +183,27 @@ def for_site(content: bytes, mime: str) -> tuple[bytes, str]:
         return content, mime
     data = out.getvalue()
     return (data, new_mime) if len(data) < len(content) * 0.9 else (content, mime)
+
+
+LIGHT = 250_000  # bytes: a stored cover heavier than this was kept as the generator made it
+
+
+def lighten(s, limit: int = 500) -> int:
+    """The covers stored before 0.39.19, as heavy as the generator made
+    them, turned into what the sites get (for_site): the same bytes the
+    sites already have, a third of the weight in the database and in every
+    backup. A few at a time, at the daily maintenance."""
+    di = m.draft_images
+    rows = s.execute(select(di.c.id, di.c.content, di.c.mime).where(
+        func.octet_length(di.c.content) > LIGHT).order_by(di.c.id).limit(limit)).all()
+    done = 0
+    for r in rows:
+        content, mime = for_site(bytes(r.content), r.mime)
+        if len(content) < len(r.content):
+            width, height = size_of(content)
+            s.execute(update(di).where(di.c.id == r.id).values(content=content, mime=mime, width=width, height=height))
+            done += 1
+    return done
 
 
 def mime_of(content: bytes) -> str:
@@ -401,6 +422,9 @@ def make(db, tenant_id: str, draft_id: int, imager: Imager, core=None) -> str:
             raise
         usage.record(imager.model, None, cost, int((time.monotonic() - started) * 1000))
     token = secrets.token_urlsafe(24)
+    # Kept as the sites get it: the generator's original weighs three times
+    # as much and is never sent anywhere (backups of 829 MB, 2026-12-11).
+    content, mime = for_site(content, mime)
     width, height = size_of(content)
     with db.tenant(tenant_id) as s:
         credits.charge_cover(s, draft_id)

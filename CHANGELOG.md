@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.39.19
+
+### Fixed
+
+- **Ogni pagina della console avvisa quando il server non ha un backup
+  recente** (Francesco, 11 dicembre: gli archivi in /home/app/backup erano
+  fermi al 3 novembre e nessuna pagina lo diceva). Dalla 0.28.17 i backup
+  notturni li fa la console (/admin › Backup), che parte spenta: quando si
+  toglie la riga del cron di root e non si accende "Backup automatico", non
+  gira più niente. Ora, se l'archivio più recente ha più di due giorni (otto
+  con i backup settimanali), in cima a ogni pagina compare se i backup
+  automatici sono spenti o se quelli programmati non girano.
+- **Backup molto più leggeri** (Francesco, 11 dicembre: 829 MB ad archivio,
+  erano 67 MB il 3 novembre). Due cose pesavano senza servire:
+  - le **copertine** restavano nel database come le fa il generatore (circa
+    470 kB l'una), mentre ai siti va la versione leggera della 0.38.1
+    (circa 145 kB). Ora si salvano già leggere e la manutenzione notturna
+    alleggerisce quelle vecchie (gli stessi byte che i siti hanno già);
+  - la **firma anti-doppioni** di ogni notizia (64 numeri) restava anche
+    sulle notizie vecchie, che non la usano più: si confrontano solo le
+    ultime due settimane. Ora la manutenzione la svuota dopo 15 giorni;
+    su 490.000 notizie sono circa 250 MB nel database.
+- **La pulizia notturna dell'archivio condiviso falliva da settimane**: la
+  cancellazione dei punteggi Hype vecchi superava i 30 minuti concessi a
+  una query (425.000 temi) e annullava tutta la pulizia, così le notizie
+  oltre i 30 giorni restavano (su host19 dal 24 ottobre) e la manutenzione
+  ripartiva ogni 40 minuti. Ora la stessa cancellazione, provata su 425.000
+  righe, dura meno di un secondo.
+- **L'archivio di backup contiene anche ciò che serve per ripartire uguale
+  su un altro server**: oltre a database, `.env`, `core.yaml`, `compose.yaml`
+  e `initdb/`, quando ci sono anche `compose.override.yaml`, `update.sh`,
+  `backup.sh` e le impostazioni dei backup della console. Su un server nuovo
+  basta `sh update.sh install` per riavere aggiornamenti e backup dalla
+  console (BACKUP.md, "Restore on a new server").
+
 ## 0.39.18
 
 ### Fixed

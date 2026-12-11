@@ -98,6 +98,11 @@ def test_old_uncited_items_and_finished_jobs_are_pruned(db, tenant, monkeypatch)
     assert pruned_jobs == 1 and len(jobs) == 1
     # Recent items stay.
     assert tenant_data.prune(db, archive, now=now - timedelta(days=100), days=365)["items"] == 0
+    # The cited items kept lose their duplicate signature: only the last 14 days are read.
+    assert out["signatures"] > 0
+    with db.tenant(archive) as s:
+        assert all(list(x) == [] for x in s.execute(select(m.source_items.c.minhash)).scalars())
+    assert tenant_data.prune(db, archive, now=now, days=365)["signatures"] == 0
 
 
 def test_the_owner_downloads_the_data(db, tenant, monkeypatch):

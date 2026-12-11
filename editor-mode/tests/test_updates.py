@@ -300,3 +300,28 @@ def test_opening_the_page_of_updates_shows_a_new_release(db, tmp_path, monkeypat
     assert "È disponibile la versione 99.2.0" in c.get("/admin/updates").text and len(calls) == 1
     c.get("/admin/updates")  # checked a moment ago: not again
     assert len(calls) == 1
+
+
+def test_console_warns_when_no_recent_backup(tmp_path):
+    """Francesco, 2026-12-11: no archive since 3 November and no page said so."""
+    import json
+    from datetime import UTC, datetime
+
+    from editor import backups
+
+    now = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
+    assert backups.warning(None, now) is None
+    assert backups.warning(tmp_path, now) is None  # update.sh never ran: the Backup page says it
+    old = {"state": "idle", "archives": [{"name": "redazia-2026-11-03_1155.tgz", "size": 1, "at": "2026-11-03T11:55"}]}
+    (tmp_path / "backup-status.json").write_text(json.dumps(old))
+    text, kw = backups.warning(tmp_path, now)
+    assert "spenti" in text and kw == {"date": "03/11/2026"}
+    backups.save(tmp_path, {"enabled": "1", "dir": "/home/app/backup"}, "op@example.com")
+    text, kw = backups.warning(tmp_path, now)
+    assert "non stanno girando" in text and kw == {"date": "03/11/2026"}
+    fresh = {"state": "idle", "archives": [{"name": "redazia-2026-12-11_0330.tgz", "size": 1, "at": "2026-12-11T03:30"}]}
+    (tmp_path / "backup-status.json").write_text(json.dumps(fresh))
+    assert backups.warning(tmp_path, now) is None
+    (tmp_path / "backup-status.json").write_text(json.dumps({"state": "idle", "archives": []}))
+    text, kw = backups.warning(tmp_path, now)
+    assert "nessun archivio" in text and kw == {}
