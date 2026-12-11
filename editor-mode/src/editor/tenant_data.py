@@ -23,7 +23,7 @@ import re
 import zipfile
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, exists, func, select, text
+from sqlalchemy import delete, exists, func, select, text, update
 
 from . import models as m
 
@@ -49,6 +49,7 @@ ACCOUNT_TABLES = ("memberships", "sessions", "invites", "subscriptions", "paymen
 WITHHELD = {"access_tokens": {"token_sha256"}, "reader_messages": {"token_sha256", "address_hash"}, "feeds": {"token"}, "secrets": {"ciphertext", "key_id"}}
 
 DEFAULT_RETENTION_DAYS = 30
+SIGNATURE_DAYS = 15  # a day more than repo.recent_signatures reads
 
 
 def _plain(value):
@@ -222,6 +223,13 @@ def prune(db, tenant_id: str, now: datetime | None = None, days: int | None = No
             (m.observations.c.observed_at < cutoff) | m.observations.c.item_id.in_(old))).rowcount
         s.execute(delete(m.topic_items).where(m.topic_items.c.item_id.in_(old)))
         items = s.execute(delete(i).where(i.c.id.in_(old))).rowcount
+        # Duplicate signatures are read only for the last 14 days
+        # (repo.recent_signatures): older ones were half the weight of every
+        # backup (64 numbers on each of 490,000 items, 2026-12-11).
+        sig_cutoff = (now or datetime.now(UTC)) - timedelta(days=SIGNATURE_DAYS)
+        filled = (func.cardinality(i.c.minhash) > 0) if s.get_bind().dialect.name == "postgresql" \
+            else (func.json_array_length(i.c.minhash) > 0)
+        signatures = s.execute(update(i).where(i.c.fetched_at < sig_cutoff, filled).values(minhash=[])).rowcount
         jobs = s.execute(delete(m.jobs).where(m.jobs.c.status.in_(("done", "failed")),
                                               m.jobs.c.finished_at < cutoff)).rowcount
         # Hype scores: only the latest of each topic is read (the hourly
@@ -231,4 +239,4 @@ def prune(db, tenant_id: str, now: datetime | None = None, days: int | None = No
         ts = m.trend_scores
         latest = select(func.max(ts.c.id)).group_by(ts.c.topic_id)
         scores = s.execute(delete(ts).where(ts.c.id.not_in(latest))).rowcount
-    return {"items": items, "observations": observations, "jobs": jobs, "scores": scores}
+    return {"items": items, "observations": observations, "jobs": jobs, "scores": scores, "signatures": signatures}

@@ -12,6 +12,16 @@
   gira più niente. Ora, se l'archivio più recente ha più di due giorni (otto
   con i backup settimanali), in cima a ogni pagina compare se i backup
   automatici sono spenti o se quelli programmati non girano.
+- **Backup molto più leggeri** (Francesco, 11 dicembre: 829 MB ad archivio,
+  erano 67 MB il 3 novembre). Due cose pesavano senza servire:
+  - le **copertine** restavano nel database come le fa il generatore (circa
+    470 kB l'una), mentre ai siti va la versione leggera della 0.38.1
+    (circa 145 kB). Ora si salvano già leggere e la manutenzione notturna
+    alleggerisce quelle vecchie (gli stessi byte che i siti hanno già);
+  - la **firma anti-doppioni** di ogni notizia (64 numeri) restava anche
+    sulle notizie vecchie, che non la usano più: si confrontano solo le
+    ultime due settimane. Ora la manutenzione la svuota dopo 15 giorni;
+    erano circa metà del database su 490.000 notizie.
 - **L'archivio di backup contiene anche ciò che serve per ripartire uguale
   su un altro server**: oltre a database, `.env`, `core.yaml`, `compose.yaml`
   e `initdb/`, quando ci sono anche `compose.override.yaml`, `update.sh`,
