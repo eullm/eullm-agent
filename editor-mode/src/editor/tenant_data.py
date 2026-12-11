@@ -236,7 +236,13 @@ def prune(db, tenant_id: str, now: datetime | None = None, days: int | None = No
         # scoring removes the older ones; this clears what earlier versions kept).
         # One pass over the table: a comparison of every row with the others
         # of its topic ran for hours on 7.7 GB (2026-11-19).
+        # Not NOT IN (max per topic): with 425,000 topics the list outgrows
+        # work_mem and every row is checked against all of it; it went past
+        # the 30-minute statement timeout and rolled back the whole pruning
+        # (host19, 2026-12-11). IN over a window is one hashed pass.
         ts = m.trend_scores
-        latest = select(func.max(ts.c.id)).group_by(ts.c.topic_id)
-        scores = s.execute(delete(ts).where(ts.c.id.not_in(latest))).rowcount
+        ranked = select(ts.c.id, func.row_number().over(partition_by=ts.c.topic_id, order_by=ts.c.id.desc())
+                        .label("rn")).subquery()
+        older = select(ranked.c.id).where(ranked.c.rn > 1)
+        scores = s.execute(delete(ts).where(ts.c.id.in_(older))).rowcount
     return {"items": items, "observations": observations, "jobs": jobs, "scores": scores, "signatures": signatures}

@@ -22,6 +22,12 @@
     sulle notizie vecchie, che non la usano più: si confrontano solo le
     ultime due settimane. Ora la manutenzione la svuota dopo 15 giorni;
     su 490.000 notizie sono circa 250 MB nel database.
+- **La pulizia notturna dell'archivio condiviso falliva da settimane**: la
+  cancellazione dei punteggi Hype vecchi superava i 30 minuti concessi a
+  una query (425.000 temi) e annullava tutta la pulizia, così le notizie
+  oltre i 30 giorni restavano (su host19 dal 24 ottobre) e la manutenzione
+  ripartiva ogni 40 minuti. Ora la stessa cancellazione, provata su 425.000
+  righe, dura meno di un secondo.
 - **L'archivio di backup contiene anche ciò che serve per ripartire uguale
   su un altro server**: oltre a database, `.env`, `core.yaml`, `compose.yaml`
   e `initdb/`, quando ci sono anche `compose.override.yaml`, `update.sh`,
