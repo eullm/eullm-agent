@@ -569,14 +569,18 @@ def mix_today(s, site_id: int, since: datetime, now: datetime) -> tuple[dict[str
     """The day's articles of the automatic newsroom by country of their story
     and by section: those written since `since` (under the section the
     editor-in-chief gave them) and those accepted and not written yet (under
-    the planned one)."""
+    the planned one). A written proposal is "drafted": counting only the
+    "accepted" ones, from 0.31.5 to 0.39.17, forgot every article already
+    written, so a section's limit held within one hour and not over the day
+    (Francesco 2026-12-11: Mondo at 25%, two of the first four). Discarded
+    articles do not count."""
     pr, dr = m.proposals.c, m.drafts.c
     written = dict(s.execute(select(dr.proposal_id, dr.seo).where(
         dr.site_id == site_id, dr.created_at >= since, dr.translation_of.is_(None),
-        dr.proposal_id.is_not(None))).all())
+        dr.status != "rejected", dr.proposal_id.is_not(None))).all())
     anyd = exists().where(dr.proposal_id == pr.id)
     rows = s.execute(select(pr.id, pr.basis).where(
-        pr.site_id == site_id, pr.decided_by == AUTO, pr.status == "accepted",
+        pr.site_id == site_id, pr.decided_by == AUTO, pr.status.in_(("accepted", "drafted")),
         or_(pr.id.in_(list(written) or [0]), and_(pr.created_at >= now - timedelta(hours=36), ~anyd)))).all()
     countries: dict[str, int] = {}
     sections: dict[str, int] = {}
@@ -714,8 +718,15 @@ def breaking_news(s, site_id: int, cfg: dict, now: datetime):
         pr.site_id == site_id, pr.status == "proposed", pr.created_at >= since,
         pr.opportunity >= cfg["min_opportunity"] * OPPORTUNITY_FLOOR)
         .order_by(pr.opportunity.desc(), pr.id.desc()).limit(BREAKING_CANDIDATES)).all()
+    scap = section_cap(cfg)
+    sections = mix_today(s, site_id, now - timedelta(hours=24), now)[1] if scap else {}
     for r in rows:
         if avoided(f"{r.title} {r.angle or ''}", cfg["avoid"]):
+            continue
+        # Not past a section's limit of the day either (Francesco 2026-12-11: a breaking news
+        # on Canada at 6:10, then a second Mondo at 8:03 with Mondo at 25%).
+        sec = section_of(cfg, (r.basis or {}).get("section"))
+        if scap and sec and sections.get(sec, 0) >= section_cap(cfg, sec):
             continue
         cited = list(s.execute(select(m.proposal_citations.c.item_id).where(
             m.proposal_citations.c.proposal_id == r.id)).scalars())

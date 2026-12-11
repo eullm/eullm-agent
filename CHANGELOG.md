@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.39.18
+
+### Fixed
+
+- **I limiti per rubrica ora contano gli articoli già usciti nel giorno**
+  (Francesco, 11 dicembre: Mondo ed Economia al 25%, e due Mondo sui primi
+  quattro articoli). Il conteggio della giornata guardava solo le proposte
+  "accettate". Quando un articolo viene scritto, però, la sua proposta passa
+  a "scritta" e usciva dal conteggio. Così ogni ora la rubrica sembrava
+  vuota e il limite valeva solo dentro la stessa ora, non sull'intera
+  giornata. L'errore c'era dalla 0.31.5. Ora contano gli articoli scritti
+  nel giorno (non quelli scartati) e quelli accettati ma non ancora scritti.
+- Le breaking news non superano più il limite della rubrica: la notizia
+  sul Canada delle 6:10 era una breaking news e, finché Mondo ha un solo
+  posto al giorno, lo occupa lei.
+
 ## 0.39.17
 
 ### Fixed
