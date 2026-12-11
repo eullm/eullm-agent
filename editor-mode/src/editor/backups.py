@@ -24,7 +24,7 @@ never a folder a web server publishes.
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .i18n import N_
@@ -43,6 +43,7 @@ NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 TARGET = re.compile(r"^[A-Za-z0-9._-]{1,64}@[A-Za-z0-9.-]{1,253}:[A-Za-z0-9._/~-]{1,200}$")
 ARCHIVE = re.compile(r"^[A-Za-z0-9_-]{1,40}-\d{4}-\d{2}-\d{2}_\d{4}\.tgz$")
 STALE = 300  # seconds: a request nobody took, the script is not installed or too old
+LATE = {"daily": timedelta(hours=48), "weekly": timedelta(days=8)}  # no newer archive: say so on every page
 
 
 class Invalid(ValueError):
@@ -151,3 +152,34 @@ def state(where: Path | None, now: datetime | None = None) -> dict:
     except OSError:
         pass
     return out
+
+
+def warning(where: Path | None, now: datetime | None = None) -> tuple[str, dict] | None:
+    """A warning for every page of the console when the server has no recent
+    archive (Francesco, 2026-12-11: none since 3 November and nobody saw it).
+    Only where update.sh runs (it writes backup-status.json); the text is
+    still to translate, with its fields."""
+    if where is None:
+        return None
+    st = _read(where / "backup-status.json")
+    if not st:
+        return None
+    now = now or datetime.now(UTC)
+    cfg = settings(where)
+    last = None
+    for a in st.get("archives") or []:
+        try:
+            at = datetime.fromisoformat(str(a.get("at", ""))).replace(tzinfo=UTC)
+        except ValueError:
+            continue
+        last = at if last is None or at > last else last
+    if last is not None and now - last <= LATE.get(cfg.get("frequency"), LATE["daily"]):
+        return None
+    date = last.strftime("%d/%m/%Y") if last else ""
+    if not cfg.get("enabled"):
+        if last:
+            return N_("I backup automatici sono spenti e l'ultimo archivio è del {date}: accendili in Backup."), {"date": date}
+        return N_("I backup automatici sono spenti e sul server non c'è nessun archivio: accendili in Backup."), {}
+    if last:
+        return N_("L'ultimo backup è del {date}: quelli programmati non stanno girando. Guarda in Backup."), {"date": date}
+    return N_("Sul server non c'è nessun archivio di backup: quelli programmati non stanno girando. Guarda in Backup."), {}

@@ -14,6 +14,7 @@ Commands run as root in the installation folder (`/opt/eullm-server`,
 | `.env` | Database passwords, `EDITOR_SECRET_KEY`, model keys, SMTP, Mollie, `EULLM_VERSION` | Without `EDITOR_SECRET_KEY` the publishing credentials stored in the database cannot be read |
 | `core.yaml` | The Core: model, spare models, limits | To start again with the same model |
 | `compose.yaml`, `initdb/` | The services and the script that creates roles and database | To recreate the same installation |
+| `compose.override.yaml`, `update.sh`, `backup.sh`, `updates/backup.conf`, `updates/backup.json` (when present) | The shared folder of older installations, the scripts, the console's backup settings | So a new server updates and backs up like this one |
 
 The Docker images are not in it: they are pulled again for the
 `EULLM_VERSION` of `.env`. The Core's workspace volume is not saved either.
@@ -47,7 +48,9 @@ From the console: /admin › Backup sets daily or weekly backups, the
 folder, the days to keep and an optional copy to another server (rsync
 over SSH, with a key the server makes and the console shows). It needs
 `update.sh` installed (README.md, "Updating from the console"). When it
-is on, remove the cron line below so backups do not run twice.
+is on, remove the cron line below so backups do not run twice. When
+neither runs, every page of the console says so once the newest archive
+is more than two days old (eight with weekly backups).
 
 By hand, without the console:
 
@@ -151,7 +154,14 @@ compose plugin, a reverse proxy and the public name pointed at it.
        ProxyPreserveHost On
        RequestHeader set X-Forwarded-Proto "https"
 
-6. Put `backup.sh` and its cron line back.
+6. Put updates and backups from the console back: the archive carries
+   `update.sh`, `backup.sh` and the backup settings, so one command is enough:
+
+       sh update.sh install
+
+   Then open /admin › Backup and press "Backup adesso": an archive must
+   appear in the folder set there. An archive made before 0.39.19 has no
+   scripts: fetch them first (README.md, "Updating from the console").
 
 An error at step 3 means the Postgres volume was not new: stop there. When
 the public name changes, set `EDITOR_PUBLIC_URL` in `.env` before step 4,

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.39.19
+
+### Fixed
+
+- **Ogni pagina della console avvisa quando il server non ha un backup
+  recente** (Francesco, 11 dicembre: gli archivi in /home/app/backup erano
+  fermi al 3 novembre e nessuna pagina lo diceva). Dalla 0.28.17 i backup
+  notturni li fa la console (/admin › Backup), che parte spenta: quando si
+  toglie la riga del cron di root e non si accende "Backup automatico", non
+  gira più niente. Ora, se l'archivio più recente ha più di due giorni (otto
+  con i backup settimanali), in cima a ogni pagina compare se i backup
+  automatici sono spenti o se quelli programmati non girano.
+- **L'archivio di backup contiene anche ciò che serve per ripartire uguale
+  su un altro server**: oltre a database, `.env`, `core.yaml`, `compose.yaml`
+  e `initdb/`, quando ci sono anche `compose.override.yaml`, `update.sh`,
+  `backup.sh` e le impostazioni dei backup della console. Su un server nuovo
+  basta `sh update.sh install` per riavere aggiornamenti e backup dalla
+  console (BACKUP.md, "Restore on a new server").
+
 ## 0.39.18
 
 ### Fixed
