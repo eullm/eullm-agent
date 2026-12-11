@@ -21,7 +21,7 @@
   - la **firma anti-doppioni** di ogni notizia (64 numeri) restava anche
     sulle notizie vecchie, che non la usano più: si confrontano solo le
     ultime due settimane. Ora la manutenzione la svuota dopo 15 giorni;
-    erano circa metà del database su 490.000 notizie.
+    su 490.000 notizie sono circa 250 MB nel database.
 - **L'archivio di backup contiene anche ciò che serve per ripartire uguale
   su un altro server**: oltre a database, `.env`, `core.yaml`, `compose.yaml`
   e `initdb/`, quando ci sono anche `compose.override.yaml`, `update.sh`,
