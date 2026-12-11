@@ -959,6 +959,49 @@ def test_an_article_stays_under_the_section_it_was_chosen_for(db, tenant):
     assert ap.filed_under(db, tenant, SimpleNamespace(proposal_id=None), cfg, "mondo") == "Mondo"
 
 
+def test_a_section_limit_counts_the_articles_already_written_today(db, tenant):
+    """Francesco 2026-12-11, aitoday.it with 8 a day, Mondo and Economia at
+    25%: Canada (Mondo) out at 6:10 as breaking news, Amodei (IA) at 7:03,
+    then Putin (Mondo) and the US-China truce (Economia) at 8:03. A written
+    proposal is "drafted" and the day's count only looked at the "accepted"
+    ones, so Mondo looked empty every hour. Now the second Mondo waits."""
+    cfg = {**ap.settings_of(None), "sections": ["Mondo", "Economia", "Intelligenza artificiale"],
+           "per_day": 8, "min_sources": 0, "min_opportunity": 0,
+           "section_weights": {"Mondo": 0.25, "Economia": 0.25, "Intelligenza artificiale": 3.0}}
+    assert ap.section_cap(cfg, "Mondo") == 1 and ap.section_cap(cfg, "Economia") == 1
+    site_id = setup_site(db, tenant)
+    props.propose(db, tenant, site_id, opp.score_site(db, tenant, site_id), None, limit=1)
+    day = datetime(2026, 12, 10, 23, tzinfo=UTC)  # local midnight in Rome
+    now = datetime(2026, 12, 11, 7, 3, tzinfo=UTC)
+    with db.tenant(tenant) as s:
+        first = s.execute(select(m.proposals).where(m.proposals.c.site_id == site_id)).first()
+        s.execute(m.proposals.delete().where(m.proposals.c.site_id == site_id))
+
+        def proposal(title, section, o, status="proposed", at=now):
+            return s.execute(insert(m.proposals).values(
+                tenant_id=tenant, site_id=site_id, topic_id=first.topic_id, profile_id=first.profile_id,
+                opportunity=o, title=title, angle="", format="news", generated_by="model", status=status,
+                decided_by=ap.AUTO if status != "proposed" else None, created_at=at,
+                basis={"kind": "news", "section": section}).returning(m.proposals.c.id)).scalar_one()
+
+        for title, section, at in (("Il Canada crea il suo servizio di intelligence estera", "Mondo", 5),
+                                   ("Amodei persona dell'anno di Time", "Intelligenza artificiale", 6)):
+            pid = proposal(title, section, 80, "drafted", now.replace(hour=at, minute=0))
+            s.execute(insert(m.drafts).values(
+                tenant_id=tenant, proposal_id=pid, site_id=site_id, version=1, title=title, body_md="x",
+                status="approved", decided_by=ap.AUTO, generated_by="model", seo={"section": section},
+                created_at=now.replace(hour=at, minute=5)))
+        assert ap.mix_today(s, site_id, day, now)[1] == {"Mondo": 1, "Intelligenza artificiale": 1}
+        proposal("Conferenza stampa di Putin sulla guerra in Ucraina", "Mondo", 95)
+        proposal("Tregua commerciale Usa-Cina prorogata", "Economia", 90)
+        picked = ap.choose(s, site_id, cfg, now, 2, since=day)
+        assert [r.basis["section"] for r in picked] == ["Economia"]
+        assert "the section Mondo" in ap.full_today(s, site_id, cfg, now, day)
+        # Nor does a breaking news go past the limit.
+        assert ap.breaking_news(s, site_id, {**cfg, "breaking_hours": 3, "breaking_outlets": 0}, now).basis[
+            "section"] == "Economia"
+
+
 def test_a_cover_that_fails_is_tried_again_then_drawn_after_the_article_is_out(db, tenant, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
     monkeypatch.setattr(ap, "COVER_WAITS", (0, 0))
