@@ -538,6 +538,8 @@ class Publisher:
                     status="failed", error=msg[:500]))
             return {"status": "failed", "error": msg}
         with db.tenant(tenant_id) as s:
+            if target.kind == "github" and target.site_id:  # the address from the pattern, in the site's own form
+                ext_url = seo.in_site_style(ext_url, seo.slash_style(s, target.site_id))
             s.execute(update(m.publications).where(m.publications.c.id == pub_id).values(
                 status="published", published_at=datetime.now(UTC), external_id=ext_id, external_url=ext_url, error=None))
             if target.kind in seo.SITE_TARGETS and pub.mode == "publish":
@@ -613,6 +615,9 @@ class Publisher:
                     status="failed", error=msg[:500]))
             return {"status": "failed", "error": msg}
         with db.tenant(tenant_id) as s:
+            if target.site_id:  # the addresses from the pattern, in the site's own form
+                slash = seo.slash_style(s, target.site_id)
+                urls = [seo.in_site_style(u, slash) for u in urls]
             for x, url in zip(pubs, urls):
                 s.execute(update(m.publications).where(p.id == x.id).values(
                     status="published", published_at=datetime.now(UTC), external_id=ext_id, external_url=url,

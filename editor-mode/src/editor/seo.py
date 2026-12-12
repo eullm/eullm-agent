@@ -20,6 +20,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from urllib.parse import urlsplit, urlunsplit
+
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -159,6 +161,42 @@ def remember_published(s, tenant_id: str, site_id: int) -> int:
     return added
 
 
+def slash_style(s, site_id: int) -> bool | None:
+    """Whether the site writes its article addresses with a final "/": what
+    its latest reading saw on the live pages (feed and samples). None when
+    it cannot say. aitoday.it moved to "/articoli/x/" on 29 November and
+    every older address kept answering with a redirect: the links written
+    after that should take the site's own form."""
+    snap = s.execute(select(m.site_analyses.c.snapshot).where(m.site_analyses.c.site_id == site_id)
+                     .order_by(m.site_analyses.c.id.desc()).limit(1)).scalar()
+    paths = []
+    for post in ((snap or {}).get("posts") or []) if isinstance(snap, dict) else []:
+        url = post.get("url") if isinstance(post, dict) else None
+        if not isinstance(url, str):
+            continue
+        parts = urlsplit(url)
+        last = parts.path.rstrip("/").rsplit("/", 1)[-1]
+        if parts.query or not last or "." in last:
+            continue
+        paths.append(parts.path)
+    if len(paths) < 3:
+        return None
+    share = sum(x.endswith("/") for x in paths) / len(paths)
+    return True if share >= 0.8 else False if share <= 0.2 else None
+
+
+def in_site_style(url: str | None, slash: bool | None) -> str | None:
+    """The address in the site's own form: with or without the final "/"
+    (a page address only: not a file, not one with a query)."""
+    if not url or slash is None:
+        return url
+    parts = urlsplit(url)
+    last = parts.path.rstrip("/").rsplit("/", 1)[-1]
+    if parts.query or not last or "." in last:
+        return url
+    return urlunsplit(parts._replace(path=parts.path.rstrip("/") + ("/" if slash else "")))
+
+
 # A word in more than this share of the site's titles says little on its
 # own ("intelligenza artificiale" on a site about AI).
 COMMON = 0.08
@@ -199,7 +237,8 @@ def site_links(s, site_id: int, title: str, keyphrase: str, limit: int = INTERNA
         if shared & rare and relevance >= RELEVANCE:
             scored.append((-relevance, i, r.title, r.url))
     scored.sort()
-    return [{"title": t, "url": u} for *_, t, u in scored[:limit]]
+    slash = slash_style(s, site_id) if scored else None
+    return [{"title": t, "url": in_site_style(u, slash)} for *_, t, u in scored[:limit]]
 
 
 def merge_links(*lists: list[dict], limit: int = INTERNAL_LINKS) -> list[dict]:

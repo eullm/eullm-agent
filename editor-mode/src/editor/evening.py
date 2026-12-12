@@ -168,13 +168,14 @@ def _items(s, tenant_id: str, site_id: int, domain: str, rows: list) -> list[int
     from .normalize import canonical_url, content_hash, sha256_hex
 
     source = _source(s, tenant_id, site_id, domain)
+    slash = seo.slash_style(s, site_id)
     out = []
     for r in rows:
         claims = drafts.stored_claims(s, r.id)
         told = next((i for c in claims for i in c["sources"]), None)
         if told is None:
             continue
-        url = r.external_url or f"{ARTICLES}{site_id}/draft/{r.id}"
+        url = seo.in_site_style(r.external_url, slash) or f"{ARTICLES}{site_id}/draft/{r.id}"
         key = sha256_hex(canonical_url(url))
         found = s.execute(select(m.source_items.c.id)
                           .join(m.sources, m.sources.c.id == m.source_items.c.source_id)
