@@ -227,3 +227,24 @@ def test_one_rare_word_is_enough_a_common_one_is_not(db, tenant):
         links = seo.site_links(s, site_id, "Apple e l'intelligenza artificiale nel robot domestico", "")
         assert links[0]["title"] == "Apple rinvia il visore"
         assert seo.site_links(s, site_id, "Robot e intelligenza in casa", "") == []
+
+
+def test_links_take_the_sites_own_form_with_or_without_the_final_slash(db, tenant):
+    from test_drafts import accepted_proposal
+    pid, _ = accepted_proposal(db, tenant)
+    with db.tenant(tenant) as s:
+        site_id = s.execute(select(m.proposals.c.site_id).where(m.proposals.c.id == pid)).scalar()
+        for i, title in enumerate(["Apple rinvia il visore", "Notizia uno", "Notizia due"]):
+            url = f"https://blog.example/articoli/post-{i}"  # stored before the site moved to ".../"
+            s.execute(m.site_posts.insert().values(tenant_id=tenant, site_id=site_id, url=url, url_hash=url_hash(url),
+                                                   title=title, minhash=minhash(title), published_at=datetime.now(UTC)))
+        assert seo.slash_style(s, site_id) is None  # never read: the address stays as it is
+        assert seo.site_links(s, site_id, "Apple e il visore", "")[0]["url"] == "https://blog.example/articoli/post-0"
+        live = [{"url": f"https://blog.example/articoli/nuovo-{i}/", "title": "x"} for i in range(4)]
+        s.execute(m.site_analyses.insert().values(tenant_id=tenant, site_id=site_id, status="complete",
+                                                  snapshot={"posts": live}, problems=[], pages_fetched=4))
+        assert seo.slash_style(s, site_id) is True
+        assert seo.site_links(s, site_id, "Apple e il visore", "")[0]["url"] == "https://blog.example/articoli/post-0/"
+    assert seo.in_site_style("https://blog.example/articoli/x/", False) == "https://blog.example/articoli/x"
+    assert seo.in_site_style("https://blog.example/feed.xml", True) == "https://blog.example/feed.xml"
+    assert seo.in_site_style("https://blog.example/?p=1", True) == "https://blog.example/?p=1"

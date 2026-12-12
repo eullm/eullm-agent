@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.39.20
+
+### Fixed
+
+- **I link interni agli articoli del sito prendono la forma del sito, con o
+  senza la barra finale** (aitoday.it, 12 dicembre: 1.204 link su 1.208
+  dentro gli articoli puntavano a `/articoli/x` mentre dal 29 novembre il
+  sito risponde su `/articoli/x/`, così ogni link passava da un
+  reindirizzamento e sprecava scansioni di Google). Ora la redazione guarda
+  come il sito scrive gli indirizzi dei suoi articoli nell'ultima lettura
+  (feed e pagine di esempio) e lo usa per i link "Leggi anche", per gli
+  articoli citati dal Punto della Sera e per l'indirizzo salvato degli
+  articoli pubblicati su GitHub. La lettura del sito aggiorna anche
+  l'indirizzo degli articoli già noti, non solo il titolo. Un sito mai letto
+  resta com'è.
+
 ## 0.39.19
 
 ### Fixed
