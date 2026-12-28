@@ -3198,5 +3198,7 @@
  "Niente da annullare.": "Nichts rückgängig zu machen.",
  "Posizione non trovata.": "Position nicht gefunden.",
  "Il direttore AI rilegge la linea editoriale": "Der KI-Direktor prüft die redaktionelle Linie",
- "Il direttore AI non è riuscito a scrivere la linea editoriale: riprova da solo domani. Errore: {error}": "Der KI-Direktor konnte die redaktionelle Linie nicht schreiben: Er versucht es morgen von selbst erneut. Fehler: {error}"
+ "Il direttore AI non è riuscito a scrivere la linea editoriale: riprova da solo domani. Errore: {error}": "Der KI-Direktor konnte die redaktionelle Linie nicht schreiben: Er versucht es morgen von selbst erneut. Fehler: {error}",
+ "è azienda certificata": "ist zertifiziert nach",
+ "Verifica su IAF CertSearch": "Auf IAF CertSearch prüfen"
 }

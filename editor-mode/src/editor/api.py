@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import bindparam, select, text
 from sqlalchemy.exc import IntegrityError
 
-from . import accounts, auth, console, delivery, drafts, i18n, jobs, models as m, profile as prof, proposals as props, publishing, queue, quotas, readers, repo, slowlog, translate as tr, trials, ui, vault
+from . import accounts, auth, company, console, delivery, drafts, i18n, jobs, models as m, profile as prof, proposals as props, publishing, queue, quotas, readers, repo, slowlog, translate as tr, trials, ui, vault
 from .briefing import TEMPLATES as _BRIEF_TEMPLATES
 
 _STATIC_DIR = Path(__file__).parent / "static"
@@ -130,6 +130,8 @@ def create_app(db, core=None, admin=None, mail=None, public_url: str = "", gatew
                         headers={"Cache-Control": f"public, max-age={age}"})
     pages = Jinja2Templates(env=_BRIEF_TEMPLATES)
     i18n.install(pages.env)
+    pages.env.globals["company_name"] = company.NAME
+    pages.env.globals["certifications"] = lambda request: company.certifications(public_url or str(request.base_url))
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

@@ -1,0 +1,5 @@
+{# The company's ISO certifications, only on its own installation (company.py). #}
+{% set certs = certifications(request) %}
+{% if certs %}
+<p class="company-line">{{ company_name }} {{ _('è azienda certificata') }} {% for name, url in certs %}{% if not loop.first %} · {% endif %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer" title="{{ _('Verifica su IAF CertSearch') }}">{{ name }}</a>{% endfor %}</p>
+{% endif %}
