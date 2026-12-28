@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.40.2
+
+### Added
+
+- **Le certificazioni ISO di I3K nel pannello di app.redazia.com** (Francesco,
+  28 dicembre). In fondo alle pagine della redazione, dell'account e
+  dell'accesso c'è la riga "I3K Technologies Srl è azienda certificata
+  ISO 9001:2015 · ISO/IEC 27001:2022", con i link alle schede sul registro
+  IAF CertSearch, nelle cinque lingue. Le certificazioni sono della società,
+  non del software: la riga compare solo su redazia.com e i suoi
+  sottodomini, mai nelle installazioni di altri.
+
+### Fixed (correzioni di Gabriele Pau, #373-#377)
+
+- Nelle impostazioni numeriche si accettano solo le cifre 0-9.
+- Le fonti bloccate non contano più nel punteggio di opportunità.
+- `editor` da riga di comando controlla le modifiche al profilo prima di
+  salvarle.
+- Gli strumenti accettano i percorsi assoluti dentro la cartella di lavoro
+  scritti nella forma semplice.
+- Un registro di audit già esistente riceve i permessi ristretti.
+
 ## 0.40.1
 
 ### Fixed
