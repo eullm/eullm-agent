@@ -236,6 +236,15 @@ def forget(s, site_id: int, position_id: int) -> bool:
     return hit
 
 
+def withdrawn(s, site_id: int, draft_id: int) -> None:
+    """An article taken off the site takes its positions with it."""
+    body = s.execute(select(m.editorial_profiles.c.body).where(
+        m.editorial_profiles.c.site_id == site_id, m.editorial_profiles.c.status == "approved")).scalar()
+    if any(p.get("draft_id") == draft_id for p in state(body)["positions"]):
+        _edit(s, site_id, lambda st: st.update(
+            positions=[p for p in st["positions"] if p.get("draft_id") != draft_id]))
+
+
 # --- the newsroom's view ---------------------------------------------------------------
 
 
@@ -345,7 +354,8 @@ def writer_lines(body: dict | None, title: str, point: str) -> list[str]:
         f"whose facts it rests on and adds no fact, number, name, quote or date they do not give. It follows the "
         f"newsroom's editorial line and agrees with its positions; if the facts make the newsroom change its mind "
         f"on a listed position, the view says so plainly (\"we wrote that ...; now we think ...\") and the "
-        f"position it takes names the one it changes. No heading of your own: the site heads it «{head}». Never "
+        f"position it takes names the one it changes. It does not repeat the section that reads the facts, and "
+        f"\"it must be verifiable\" is not a point by itself: say what follows from it here. No heading of your own: the site heads it «{head}». Never "
         f"mock, never insult, never ask the reader to act, never end on a slogan.",
         *line_lines(body, title),
         'Add to the JSON: "opinion": {"claims": [{"text": "...", "sources": [<ids>]}], ' + POSITIONS_FORMAT + "}",
@@ -390,7 +400,8 @@ CHECK_RULE = (
     "break this; an opinion outside that section is still the newsroom's reading told as news.")
 EVENING_RULE = (
     "The newsroom's editorial line and its positions are given above: the analysis may follow the line and "
-    "recall a listed position (\"we wrote that ...\"), which is not a fact from elsewhere; it must not contradict "
+    "recall a listed position (\"we wrote that ...\"), citing the earlier article that took it; that is not a fact "
+    "from elsewhere, and not a proof either. It must not contradict "
     "a listed position without saying plainly that the newsroom changes its mind.")
 
 

@@ -730,6 +730,14 @@ class Publisher:
             done.append(x.id)
         if errors:
             return {"status": "failed", "error": "; ".join(errors), "withdrawn": done}
+        from . import line
+
+        with db.tenant(tenant_id) as s:
+            left = s.execute(select(p.c.id).where(p.c.draft_id == pub.draft_id, p.c.status == "published",
+                                                  p.c.mode == "publish", p.c.withdrawn_at.is_(None))).first()
+            if left is None:
+                site_id = s.execute(select(d.c.site_id).where(d.c.id == pub.draft_id)).scalar()
+                line.withdrawn(s, site_id, pub.draft_id)
         return {"status": "withdrawn", "withdrawn": done}
 
     def _change(self, db, tenant_id: str, pub, target, op: str, payload: dict, image) -> dict:

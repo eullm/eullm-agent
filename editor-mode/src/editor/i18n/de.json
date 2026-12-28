@@ -3200,5 +3200,9 @@
  "Il direttore AI rilegge la linea editoriale": "Der KI-Direktor prüft die redaktionelle Linie",
  "Il direttore AI non è riuscito a scrivere la linea editoriale: riprova da solo domani. Errore: {error}": "Der KI-Direktor konnte die redaktionelle Linie nicht schreiben: Er versucht es morgen von selbst erneut. Fehler: {error}",
  "è azienda certificata": "ist zertifiziert nach",
- "Verifica su IAF CertSearch": "Auf IAF CertSearch prüfen"
+ "Verifica su IAF CertSearch": "Auf IAF CertSearch prüfen",
+ "Il caporedattore AI rilegge il Punto della Sera dopo i tagli": "Der KI-Chefredakteur liest den Abendbericht nach den Kürzungen erneut",
+ "Perché queste notizie": "Warum diese Nachrichten",
+ "Nessuna notizia del giorno reggeva un'analisi: è una rassegna.": "Keine Nachricht des Tages trug eine Analyse: Dies ist ein Überblick.",
+ "Limiti da rispettare": "Zu wahrende Grenzen"
 }

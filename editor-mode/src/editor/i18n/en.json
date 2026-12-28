@@ -3200,5 +3200,9 @@
  "Il direttore AI rilegge la linea editoriale": "The AI director reviews the editorial line",
  "Il direttore AI non è riuscito a scrivere la linea editoriale: riprova da solo domani. Errore: {error}": "The AI director could not write the editorial line: it will try again by itself tomorrow. Error: {error}",
  "è azienda certificata": "is certified to",
- "Verifica su IAF CertSearch": "Verify on IAF CertSearch"
+ "Verifica su IAF CertSearch": "Verify on IAF CertSearch",
+ "Il caporedattore AI rilegge il Punto della Sera dopo i tagli": "The AI editor-in-chief rereads the Evening Brief after the cuts",
+ "Perché queste notizie": "Why these stories",
+ "Nessuna notizia del giorno reggeva un'analisi: è una rassegna.": "No story of the day could carry an analysis: this is a roundup.",
+ "Limiti da rispettare": "Limits to keep"
 }

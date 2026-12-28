@@ -274,7 +274,7 @@ def test_the_evening_analysis_follows_the_line_and_leaves_its_positions(db, tena
     import socket
 
     from editor import evening as ev
-    from test_evening import _day
+    from test_evening import _day, is_plan, plan_reply
     from test_publishing import public_resolver
 
     monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
@@ -289,6 +289,8 @@ def test_the_evening_analysis_follows_the_line_and_leaves_its_positions(db, tena
     def answer(request):
         msgs = json.loads(request.content)["messages"]
         asked.append(msgs)
+        if is_plan(msgs):
+            return plan_reply(msgs)
         ids = [int(x) for x in re.findall(r"^\[(\d+)\]", msgs[-1]["content"], re.M)]
         return chat(json.dumps({"title": "Bari chiude la rete in fibra", "subtitle": "Tre fasi in un giorno",
                                 "sections": [{"heading": None, "claims": [
@@ -301,7 +303,8 @@ def test_the_evening_analysis_follows_the_line_and_leaves_its_positions(db, tena
     with respx.mock() as router:
         router.post(CORE).mock(side_effect=answer)
         did = ev.write(db, tenant, site_id, CoreClient("http://core.test", "tok"), datetime.now(UTC), "Europe/Rome")
-    assert LINE in asked[0][-1]["content"] and "change its mind" in asked[0][-1]["content"]
+    assert LINE in asked[0][-1]["content"] and LINE in asked[1][-1]["content"]
+    assert "change its mind" in asked[1][-1]["content"]
     with db.tenant(tenant) as s:
         d = s.execute(select(m.drafts).where(m.drafts.c.id == did)).one()
     assert d.seo["opinion"] == {"evening": True, "positions": [

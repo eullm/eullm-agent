@@ -226,6 +226,11 @@ def translate(db, tenant_id: str, draft_id: int, language: str, core: CoreClient
                   "steps": moved.get(old["recipe"].get("steps"))}
         recipe = recipe if recipe["ingredients"] and recipe["steps"] else None
     article.recipe = recipe
+    if old.get("others"):  # the evening analysis: the day's other articles, in this language
+        from . import evening
+
+        with db.tenant(tenant_id) as s:
+            article.others = evening.others_in(s, old["others"], language)
     body = drafts.render(article, sources, language, [])
     with db.tenant(tenant_id) as s:
         # Again: other drafts may have been written meanwhile.
@@ -237,7 +242,8 @@ def translate(db, tenant_id: str, draft_id: int, language: str, core: CoreClient
             tenant_id=tenant_id, proposal_id=d.proposal_id, site_id=d.site_id, version=version,
             title=article.title, subtitle=article.subtitle, body_md=body, language=language,
             status="needs_review" if article.flags else "draft", flags=article.flags, generated_by="model",
-            seo={**sd.as_dict(), **({"recipe": recipe} if recipe else {})}, translation_of=draft_id,
+            seo={**sd.as_dict(), **({"recipe": recipe} if recipe else {}),
+                 **({"others": article.others} if article.others else {})}, translation_of=draft_id,
         ).returning(m.drafts.c.id)).scalar_one()
         if over:  # into a language beyond the site's: paid with credits
             credits.spend(s, "translation", f"draft:{did}")

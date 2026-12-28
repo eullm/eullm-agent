@@ -2316,8 +2316,11 @@ def register(app, ctx) -> None:
                                           .where(m.drafts.c.id.in_(course_ids or [0]))).all()}
             site_sections = autopilot.sections_of(autopilot.settings_of(s.execute(select(m.editorial_profiles.c.body).where(
                 m.editorial_profiles.c.site_id == d.site_id, m.editorial_profiles.c.status == "approved")).scalar()))
+            # The evening analysis: its question and why each story is in it.
+            plan = (s.execute(select(m.proposals.c.basis).where(m.proposals.c.id == d.proposal_id)).scalar()
+                    or {}).get("plan") if d.proposal_id else None
             vstate = video_state(s)
-            return render(request, "draft.html.j2", c, s, "drafts", _sites=(sites, site), d=d, sections=sections,
+            return render(request, "draft.html.j2", c, s, "drafts", _sites=(sites, site), d=d, evening_plan=plan, sections=sections,
                           videos=vids.of_draft(s, d.id), vstate=vstate,
                           ideas_busy=f"draft {d.id}" in vstate["ideas"],
                           site_sections=site_sections, courses=courses,

@@ -43,6 +43,16 @@
 </section>
 {% endif %}
 
+{% if evening_plan and not editing %}
+<details class="card pad">
+  <summary>{{ _('Perché queste notizie') }}</summary>
+  {% if evening_plan.question %}<p><b>{{ evening_plan.question }}</b></p><p>{{ evening_plan.answer }}</p>{% else %}<p>{{ _("Nessuna notizia del giorno reggeva un'analisi: è una rassegna.") }}</p>{% endif %}
+  <ul>{% for p in evening_plan.picks %}<li>{{ p.title }}{% if p.adds %}: <span class="hint">{{ p.adds }}</span>{% endif %}</li>{% endfor %}</ul>
+  {% if evening_plan.limits %}<p>{{ _('Limiti da rispettare') }}</p>
+  <ul>{% for x in evening_plan.limits %}<li class="hint">{{ x }}</li>{% endfor %}</ul>{% endif %}
+</details>
+{% endif %}
+
 {% if editing %}
 <form method="post" action="/ui/drafts/{{ d.id }}/edit" class="card pad" style="display: flex; flex-direction: column; gap: 12px;" lang="{{ d.language or 'it' }}">
   <h2>{{ _('Modifica la bozza') }}</h2>
