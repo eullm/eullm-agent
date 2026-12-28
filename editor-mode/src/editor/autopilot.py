@@ -168,6 +168,10 @@ EVENING_RULES = [r for r in RULES if not r.startswith(("joins separate", "does n
     "ends on a new story or on a general formula instead of the answer, a consequence or the precise fact still to "
     "come",
     "recalls something the site wrote before without citing the earlier article that wrote it",
+    # The previews of 2026-12-26 ("AI weighs little in the numbers") and of the 24th ("two purchases in two days").
+    "concludes how much something weighs, grows or works when no article gives a measure of it, or counts cases, "
+    "days or purchases in a way that a fact or a date in the articles contradicts",
+    "finds a proposal, a product or a study wanting for something its author never said it was for",
 ]
 EVENING_CHECK_SYSTEM = _check_system(EVENING_RULES, "evening analysis of the day's articles (the sources are the "
                                      "site's own articles; the links under the last heading, to the day's other "

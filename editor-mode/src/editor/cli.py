@@ -404,6 +404,7 @@ def cmd_evening_preview(a):
             f"<!-- preview of {day}, not published", f"format: {plan['format']}", f"question: {plan['question']}",
             f"answer: {plan['answer']}", "chosen:",
             *(f"  - {p['title']} ({p['role'] or 'story'}): {p['adds']}" for p in plan["picks"]),
+            "against:", *(f"  - {x}" for x in plan["against"]),
             "limits:", *(f"  - {x}" for x in plan["limits"]), f"new: {plan['new']}",
             "left out:", *(f"  - {x}" for x in out["left_out"]),
             *(["to check by hand:", *(f"  - {f['text']}: {', '.join(f['problems'])}" for f in out["flags"])]

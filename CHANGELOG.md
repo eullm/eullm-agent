@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.41.1
+
+### Changed
+
+- **Punto della Sera, dopo la prova sulle sei sere del 20-28 dicembre** con il
+  modello vero: il tema unico regge, ma restavano difetti di ragionamento.
+  - Il direttore AI rilegge gli articoli scelti **contro la propria risposta** e
+    ne dichiara i fatti che non tornano. Il 26 contava "tre usi" dell'IA nel
+    malware e ne ometteva un quarto; il 24 parlava di due acquisti e taceva
+    quello da 4,5 miliardi di un mese prima.
+  - Non può più concludere quanto pesa una cosa che nessun articolo misura
+    ("l'IA pesa poco nei numeri"), né giudicare una proposta su ciò che il suo
+    autore non sostiene. Lo controlla anche il caporedattore AI.
+  - **Domande diverse da una sera all'altra**: riceve gli ultimi cinque Punti
+    della Sera. Quasi tutte le prove chiedevano "quanto è dimostrato?".
+  - Le cautele si dicono una volta sola, la risposta anche, e il titolo resta
+    entro i 90 caratteri.
+
 ## 0.41.0
 
 ### Changed
