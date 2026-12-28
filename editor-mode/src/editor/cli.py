@@ -6,7 +6,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import select, text
 
@@ -355,6 +355,71 @@ def cmd_redraft(a):
     print(f"{len(rows)} articles queued to be written again; the new versions wait in Bozze, nothing is published")
 
 
+def cmd_evening_preview(a):
+    """Write again the evening analysis of past days, from what the site had
+    online at that hour, to compare with the ones published. Nothing is
+    stored nor published; the model's calls are paid as usual."""
+    from pathlib import Path
+    from zoneinfo import ZoneInfo
+
+    from . import evening, runtime
+    from . import models as m
+    from .core_client import CoreError
+
+    db, runner = _db(), runtime.runner()
+
+    def has_site(tenant: str) -> bool:
+        with db.tenant(tenant) as s:
+            return s.execute(select(m.sites.c.id).where(m.sites.c.domain == a.domain)).scalar() is not None
+
+    if not a.tenant:
+        found = [x for x in runner.tenants() if has_site(x)]
+        if len(found) != 1:
+            sys.exit(f"{a.domain}: {'no newsroom has it' if not found else 'say which with --tenant: ' + ', '.join(found)}")
+        a.tenant = found[0]
+    with db.tenant(a.tenant) as s:
+        site_id = s.execute(select(m.sites.c.id).where(m.sites.c.domain == a.domain)).scalar()
+        tz = s.execute(select(m.tenants.c.timezone).where(m.tenants.c.tenant_id == a.tenant)).scalar() or "UTC"
+        body = s.execute(select(m.editorial_profiles.c.body).where(
+            m.editorial_profiles.c.site_id == site_id, m.editorial_profiles.c.status == "approved")).scalar()
+    if site_id is None:
+        sys.exit(f"no site {a.domain} in {a.tenant}")
+    core = runner.core_for(a.tenant)
+    if core is None:
+        sys.exit("no model: set the Core's token")
+    failed = False
+    for day in a.date:
+        now = datetime.combine(date.fromisoformat(day), time(evening.settings_of(body)["hour"]), ZoneInfo(tz))
+        try:
+            out = evening.preview(db, a.tenant, site_id, core, now.astimezone(UTC), tz)
+        except CoreError as e:
+            print(f"{day}: {e}", file=sys.stderr)
+            failed = True
+            continue
+        if out is None:
+            print(f"{day}: too few articles", file=sys.stderr)
+            continue
+        plan = out["plan"]
+        report = "\n".join([
+            f"<!-- preview of {day}, not published", f"format: {plan['format']}", f"question: {plan['question']}",
+            f"answer: {plan['answer']}", "chosen:",
+            *(f"  - {p['title']} ({p['role'] or 'story'}): {p['adds']}" for p in plan["picks"]),
+            "limits:", *(f"  - {x}" for x in plan["limits"]), f"new: {plan['new']}",
+            "left out:", *(f"  - {x}" for x in out["left_out"]),
+            *(["to check by hand:", *(f"  - {f['text']}: {', '.join(f['problems'])}" for f in out["flags"])]
+              if out["flags"] else []),
+            "-->", "", out["body"]])
+        if a.out:
+            Path(a.out).mkdir(parents=True, exist_ok=True)
+            path = Path(a.out) / f"punto-{day}.md"
+            path.write_text(report, encoding="utf-8")
+            print(path)
+        else:
+            print(report)
+    if failed:
+        sys.exit(1)
+
+
 def cmd_tenant_export(a):
     from . import tenant_data
     data = tenant_data.export_json(_db(), a.tenant)
@@ -443,6 +508,10 @@ def main(argv=None):
     sp = add("redraft", cmd_redraft, "write again, unpublished, the articles a site published since a date (to compare)")
     sp.add_argument("domain"); sp.add_argument("--tenant", required=True)
     sp.add_argument("--since", required=True, help="date, e.g. 2026-11-02"); sp.add_argument("--limit", type=int, default=14)
+    sp = add("evening-preview", cmd_evening_preview, "write past evening analyses again to compare them; nothing is stored or published")
+    sp.add_argument("domain"); sp.add_argument("--tenant", help="default: the newsroom that has the site")
+    sp.add_argument("--date", required=True, action="append", help="day, e.g. 2026-12-28; repeat for more days")
+    sp.add_argument("--out", help="folder for one file a day (default: print)")
     sp = add("tenant-export", cmd_tenant_export, "every row of a tenant as JSON, credentials left out")
     sp.add_argument("tenant"); sp.add_argument("--out", help="file to create (default: print)")
     sp = add("tenant-delete", cmd_tenant_delete, "delete a tenant and all its data, for good (owner connection)")

@@ -81,6 +81,9 @@ RULES = [
     "official statistic, a decision, a paper): the document wins over the outlets reporting it",
     "in its analysis or commentary, states as news a cause, a consequence, a forecast, a number or a fact that "
     "no source gives, or presents the newsroom's own reading as an established fact",
+    # The bill of 2026-12-28 "left open" its criteria: it was the agency's summary that did not give them.
+    "says that a document (a law, a study, a ruling) lacks, leaves open or does not define something, when the "
+    "source is a report or a summary of it that simply does not mention it",
     # Francesco 2026-11-11: an energy supplier's offer "expiring today" went out as news (the day after).
     "is in substance an advertisement: its subject is one company's commercial offer, promotion, discount, "
     "tariff, price list, coupon or sales deadline, or it reads as a sponsored text or a press release selling a "
@@ -147,16 +150,33 @@ THEMED_CHECK_SYSTEM = _check_system(THEMED_RULES, "article (a guide or an explai
 # The evening analysis joins the day's stories by design (evening.py): the
 # rules on one event per article do not apply; what it must not do is make
 # up the links between them.
-EVENING_RULES = [r for r in RULES if not r.startswith(("joins separate", "does not give the essential"))] + [
+EVENING_RULES = [r for r in RULES if not r.startswith(("joins separate", "does not give the essential",
+                                                       "talks about its own sources"))] + [
+    "talks about its sources in general or about its own checking (\"the available sources do not say\", \"this is a "
+    "reading, not a fact\"); saying what a named report does not give (\"the Xinhua summary does not give the "
+    "criteria\") is right, and needed when the limit matters",
     "joins two stories with a cause, an effect or an influence that none of the articles states, written as a "
     "fact instead of as the newsroom's reading",
-    "gives a fact, a number, a name, a quote or a date that none of the articles gives",
+    "gives a fact, a number, a name, a quote or a date that none of the articles gives (one example declared as "
+    "hypothetical, without names or numbers, is allowed)",
+    "loses one of the limits listed with the question of the piece, in the text, the title, the subtitle or the "
+    "search description: an allegation, a bill, a proposal or a test told as more than it is",
+    "contains a story that does nothing for the question of the piece, only shares a word or a sector with it (cut "
+    "its sentences)",
+    "has a title, subtitle or search description that puts side by side stories whose relation the text does not "
+    "explain, or that names a subject the text does not argue",
+    "ends on a new story or on a general formula instead of the answer, a consequence or the precise fact still to "
+    "come",
+    "recalls something the site wrote before without citing the earlier article that wrote it",
 ]
 EVENING_CHECK_SYSTEM = _check_system(EVENING_RULES, "evening analysis of the day's articles (the sources are the "
-                                     "site's own articles)", "", "twelve")
+                                     "site's own articles; the links under the last heading, to the day's other "
+                                     "articles, are not part of the analysis)", "", "twelve")
 # The evening analysis is long (600-1200 words): it may lose more sentences and still be the
 # same piece (Francesco 2026-11-13: two evenings in a row left as a draft for "more than six cuts").
 EVENING_CUT_MAX = 12
+# Its reasoning is often one section without headings: only the first sentences are its opening.
+EVENING_OPENING = 2
 
 # A story only one outlet told is written from that one (Francesco 2026-11-05: the number of
 # outlets is a preference): the editor-in-chief must not refuse it for that alone, even when the
@@ -1018,17 +1038,18 @@ def _key(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", (text or "").lower()).split())
 
 
-def cut(db, tenant_id: str, d, drop: set[int], most: int = CUT_MAX) -> bool:
+def cut(db, tenant_id: str, d, drop: set[int], most: int = CUT_MAX, opening: int | None = None) -> bool:
     """The draft without the sentences at these positions, and with the
     headings about its own sources removed (their sentences join the
     section before). False, and nothing changed, when cutting them would
-    take the opening or too much of the article."""
+    take the opening or too much of the article. `opening`: how many
+    sentences open it (the first section when not given)."""
     with db.tenant(tenant_id) as s:
         claims = drafts.stored_claims(s, d.id)
     if not claims:
         return False
     first = claims[0]["section"]
-    if any(c["ordinal"] in drop and c["section"] == first for c in claims):
+    if any(c["ordinal"] in drop and c["section"] == first for c in claims[:opening]):
         return False  # the opening answers the reader: rewritten, not cut
     keep = [dict(c) for c in claims if c["ordinal"] not in drop]
     if drop and (len(drop) > max(most, 1) or len(drop) > max(1, round(len(claims) * CUT_MAX_SHARE))
@@ -1047,7 +1068,8 @@ def cut(db, tenant_id: str, d, drop: set[int], most: int = CUT_MAX) -> bool:
     return True
 
 
-def cut_sentences(db, tenant_id: str, d, sentences: list[str], most: int = CUT_MAX) -> bool:
+def cut_sentences(db, tenant_id: str, d, sentences: list[str], most: int = CUT_MAX,
+                  opening: int | None = None) -> bool:
     """The editor-in-chief's cuts, found among the draft's sentences."""
     with db.tenant(tenant_id) as s:
         claims = drafts.stored_claims(s, d.id)
@@ -1058,7 +1080,7 @@ def cut_sentences(db, tenant_id: str, d, sentences: list[str], most: int = CUT_M
         if not hit:
             return False
         drop.update(hit[:1])
-    return cut(db, tenant_id, d, drop, most)
+    return cut(db, tenant_id, d, drop, most, opening)
 
 
 def proofread(db, tenant_id: str, d, fixes: dict) -> bool:
@@ -1233,9 +1255,11 @@ def themed(db, tenant_id: str, d) -> bool:
 def editor_check(db, tenant_id: str, d, body: dict, core: CoreClient, evening: bool = False,
                  one_outlet: bool = False) -> dict:
     """The AI editor-in-chief's verdict on a draft."""
-    from . import line
+    from . import evening as ev, evening_plan, line
 
     lines = (brief_lines(body) or ["Newsroom brief: none given"]) + line.check_lines(body, d, evening)
+    if evening:
+        lines += evening_plan.lines_for_check(ev.plan_of(db, tenant_id, d.proposal_id))
     seo = d.seo or {}
     heads = [f"Headlines: title: {d.title} | subtitle: {d.subtitle or ''} | search title: {seo.get('title') or ''} | "
              f"search description: {seo.get('description') or ''}"]
@@ -1317,7 +1341,7 @@ def _cover(cover, draft_id: int) -> bool:
 
 def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, translate=lambda language, draft_id: None,
            rewrite=None, cover=None, rounds: int = 0, corrected: bool = False, translate_now=None,
-           cover_later=None) -> dict:
+           cover_later=None, realigned: bool = False) -> dict:
     """After the draft: the guardrails, the editor-in-chief, the cover, the
     label, the approval and the publication. `publish(pub_id)` queues the
     sending, `translate(language, draft_id)` a translation into each of the site's
@@ -1366,7 +1390,8 @@ def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, transla
     if cfg["on_problem"] == "fix":
         # A few sentences the checks found wrong, and headings about the sources: cut, for free.
         flagged = {f.get("claim") for f in (d.flags or []) if isinstance(f.get("claim"), int)}
-        if cut(db, tenant_id, d, flagged, EVENING_CUT_MAX if evening else CUT_MAX):
+        if cut(db, tenant_id, d, flagged, EVENING_CUT_MAX if evening else CUT_MAX,
+               EVENING_OPENING if evening else None):
             step(N_("Tolte le frasi che non superano i controlli"))
             d, cited = load()
             out["cut"] = len(flagged)
@@ -1396,7 +1421,8 @@ def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, transla
             fixable += verdict["problems"]
         elif verdict.get("cut"):  # publishable without a few sentences: cut, not written again
             if cfg["on_problem"] != "fix" or not cut_sentences(db, tenant_id, d, verdict["cut"],
-                                                                EVENING_CUT_MAX if evening else CUT_MAX):
+                                                                EVENING_CUT_MAX if evening else CUT_MAX,
+                                                                EVENING_OPENING if evening else None):
                 fixable += verdict["problems"] or [t("il caporedattore AI vuole togliere: {sentences}", lang,
                                                      sentences=" / ".join(verdict["cut"]))[:600]]
             else:
@@ -1404,6 +1430,19 @@ def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, transla
                 out["cut"] = out.get("cut", 0) + len(verdict["cut"])
                 if d.status == "needs_review" or cited < need:
                     fixable += verdict["problems"] or [t("dopo i tagli l'articolo non supera i controlli", lang)]
+                elif evening:
+                    # The closing and the headline may rest on what was cut: they follow the text left, and
+                    # the editor-in-chief reads the piece as it goes out. Cut again, its headline goes plain.
+                    from . import evening as ev
+
+                    if realigned or not ev.realign(db, tenant_id, d, verdict["cut"], core):
+                        ev.plain_headline(db, tenant_id, d)
+                    if not realigned:
+                        step(N_("Il caporedattore AI rilegge il Punto della Sera dopo i tagli"))
+                        res = finish(db, tenant_id, draft_id, core, publish, translate, rewrite, cover, rounds, corrected,
+                                     translate_now, cover_later, realigned=True)
+                        return {**res, "cut": out["cut"] + res.get("cut", 0)}
+                    d, cited = load()
         section = None if evening else filed_under(db, tenant_id, d, cfg, verdict["section"])
         if section:  # the site files the article under it
             with db.tenant(tenant_id) as s:

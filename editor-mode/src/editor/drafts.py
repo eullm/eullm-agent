@@ -122,6 +122,7 @@ class Article:
     recipe: dict | None = None  # a recipe's headings, servings and times (RECIPE): its lines are claims
     menu: list[dict] | None = None  # a whole menu's courses (menus.py): not claims, links to recipes
     opinion: dict | None = None  # the newsroom's view (line.py): the positions it takes
+    others: list[dict] = field(default_factory=list)  # the evening analysis: links to the day's other articles
 
     @property
     def flags(self) -> list[dict]:
@@ -549,6 +550,8 @@ def kept_links(text: str, keep: set[str]) -> str:
     return _MD_LINK.sub(lambda m: m.group(0) if m.group(2) in keep else m.group(1), text or "")
 
 
+OTHERS = {"it": "Le altre notizie di oggi", "en": "Today's other stories", "de": "Weitere Nachrichten des Tages",
+          "fr": "Les autres nouvelles du jour", "es": "Las otras noticias de hoy"}
 READ_MORE = {"it": "Leggi anche", "de": "Weiterlesen", "fr": "À lire aussi", "es": "Lee también"}
 
 
@@ -603,6 +606,9 @@ def render(article: Article, sources: dict[int, Source], language: str | None, l
     if links:
         lines.append(f"\n## {READ_MORE.get((language or '')[:2], 'Read more')}\n")
         lines += [f"- [{x['title']}]({x['url']})" for x in links]
+    if article.others:
+        lines.append(f"\n## {OTHERS.get((language or '')[:2], OTHERS['en'])}\n")
+        lines += [f"- [{x['title']}]({x['url']})" for x in article.others]
     lines.append("\n" + ("## Fonti" if (language or "").startswith("it") else "## Sources"))
     for i in order:
         s = sources[i]
@@ -661,7 +667,9 @@ SYSTEM = (
     "separate stories into one article. "
     "Tell the event, never your sources or your checking: no heading or sentence about what is confirmed or "
     "not, what is clear or unclear, what the sources, the texts or the outlets say or do not say; when the items "
-    "do not give a detail, leave it out without saying so. "
+    "do not give a detail, leave it out without saying so. What a report on a document (a law, a study, a ruling) "
+    "leaves out is unknown to you, not missing from the document: never write that the document itself leaves it "
+    "undefined, open or unspecified unless an item says so. "
     "Write only what the items say, never what you know or remember yourself: no career, record, date, "
     "figure or history of a person, a company or a place that the items do not give. Length follows the "
     "material: when the items give only a title, a summary or an abstract, or come from one outlet, write a "
@@ -727,7 +735,7 @@ OFFICIAL = (".gov", ".gov.uk", ".gov.it", ".gouv.fr", ".gob.es", ".bund.de", ".a
             ".int", "arxiv.org", "doi.org", "gazzettaufficiale.it", "garanteprivacy.it", "istat.it", "bancaditalia.it",
             "consob.it", "agcm.it", "agcom.it", "governo.it", "camera.it", "senato.it", "normattiva.it",
             "bundesbank.de", "destatis.de", "banque-france.fr", "insee.fr", "bde.es", "ine.es", "bankofengland.co.uk",
-            "ons.gov.uk", "imf.org", "worldbank.org", "oecd.org", "un.org", "who.int")
+            "ons.gov.uk", ".gov.cn", "news.cn", "xinhuanet.com", "imf.org", "worldbank.org", "oecd.org", "un.org", "who.int")
 DOCUMENTS = 2  # original documents read for each main news item
 DOCUMENTS_SOURCE = "https://documents.redazia.invalid/"  # the newsroom's source row for them, never collected
 
@@ -812,7 +820,9 @@ def store_document(db, tenant_id: str, item_id: int, url: str, page) -> int | No
     from .normalize import canonical_url, content_hash, sha256_hex
 
     text = page.text[:MAX_CONTENT]
-    if len(text.split()) < 80:  # a landing page, not a document
+    # Chinese and Japanese have no spaces between words: about two characters each.
+    words = len(text.split()) + len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", text)) // 2
+    if words < 80:  # a landing page, not a document
         return None
     title = " ".join((page.title or page.h1 or url).split())[:300]
     with db.tenant(tenant_id) as s:
@@ -1010,7 +1020,9 @@ ANALYSIS = (
     "cites the items whose facts it rests on and adds no fact, number, name, quote or date they do not give; "
     "a cause, an effect or a forecast that no item states is written as a reading (\"suggests\", \"points to\", "
     "\"could\"), never as news, and one an item states stays attributed. Do not moralise, do not address the "
-    "reader, do not end on a stock phrase. Leave the section out when the items give nothing to connect or weigh."
+    "reader, do not end on a stock phrase. Leave the section out when the items give nothing to connect or weigh, "
+    "and, when the article also ends with the newsroom's view, keep here only the consequences the items state: "
+    "what the newsroom thinks goes in its view, said once."
 )
 
 
@@ -1404,7 +1416,7 @@ def edit_text(db, tenant_id: str, draft_id: int, title: str, subtitle: str, text
     claims = parse_text(text, order)
     old = d.seo or {}
     sd = seo.parse({**{k: old.get(k) for k in ("keyphrase", "title", "description", "slug")}, **(search or {})}, title)
-    keep = {k: old[k] for k in ("section", "replaces", "recipe", "menu") if k in old}
+    keep = {k: old[k] for k in ("section", "replaces", "recipe", "menu", "opinion", "others") if k in old}
     if recipe is not None and (old.get("recipe") or {}).get("own"):  # the director's corrections to the card
         keep["recipe"] = old["recipe"] = edited_recipe(old["recipe"], recipe)
         if keep["recipe"].get("category"):
@@ -1440,7 +1452,9 @@ def edit_text(db, tenant_id: str, draft_id: int, title: str, subtitle: str, text
 
 
 def _with_own(article: Article, old: dict) -> Article:
-    """The article with the site's own recipe or the menu it had, whose lines are not claims."""
+    """The article with what it had that is not claims: the site's own recipe,
+    the menu, the links to the day's other articles."""
+    article.others = old.get("others") or []
     if (old.get("recipe") or {}).get("own"):
         article.recipe = old["recipe"]
     if old.get("menu"):
@@ -1480,7 +1494,7 @@ def edit(db, tenant_id: str, draft_id: int, title: str, subtitle: str, texts: di
         claims.append(Claim(text, c["sources"], c["section"]))
     old = d.seo or {}
     sd = seo.parse({**{k: old.get(k) for k in ("keyphrase", "title", "description", "slug")}, **(search or {})}, title)
-    keep = {k: old[k] for k in ("section", "replaces", "recipe", "menu") if k in old}
+    keep = {k: old[k] for k in ("section", "replaces", "recipe", "menu", "opinion", "others") if k in old}
     sd.faq, sd.links = old.get("faq") or [], old.get("links") or []
     article = check(Article(title, " ".join((subtitle or "").split())[:300], claims, sd.faq, {}), sources)
     first = next((c.section for c in claims), None)

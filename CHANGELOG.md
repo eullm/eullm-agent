@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.41.0
+
+### Changed
+
+- **Il Punto della Sera ha un tema solo** (Francesco, 28 dicembre: "ti sembra
+  coerente questo punto della sera?"; brief di revisione dello stesso giorno).
+  Il direttore AI riceveva tutta la giornata con l'ordine di collegarla in 3 o
+  4 sezioni: dalla legge cinese si passava a un ospedale, ai server e
+  all'iPhone. Ora lavora in due passi (`evening_plan.py`):
+  - **prima sceglie**: una domanda, una risposta provvisoria e, per ogni
+    notizia, che cosa perderebbe la risposta senza di lei. Se non perde
+    niente, la notizia resta fuori. Può bastarne una sola;
+  - **poi scrive**, ricevendo solo le notizie scelte, intere, con i limiti da
+    rispettare (una proposta non è una legge, un'accusa non è un fatto). La
+    chiusa risponde alla domanda e non introduce altre notizie.
+  Le altre notizie del giorno vanno dopo il testo, in "Le altre notizie di
+  oggi": solo link, anche nelle traduzioni. Se nessuna notizia regge
+  un'analisi, esce una rassegna dichiarata come tale.
+- **Titolo e sommario seguono il testo.** Si scrivono per ultimi. Se il
+  caporedattore AI toglie delle frasi, chiusa, titolo, sommario e posizioni
+  si riallineano a quello che resta, e il caporedattore rilegge la versione
+  finale. Il titolo di riserva porta il tema della serata, non più la sola
+  data (24 e 26 dicembre).
+- **"L'abbiamo già scritto" rimanda all'articolo giusto.** Il direttore
+  riceve le posizioni con l'articolo che le ha prese e gli articoli passati
+  sugli stessi temi (120 giorni), e li cita come fonte. Una frase che
+  richiama il passato senza citarlo torna indietro.
+- **Quello che manca a un resoconto non manca al documento.** Redattore e
+  caporedattore AI, per tutti gli articoli: "la sintesi non indica i criteri"
+  non diventa "la legge lascia aperti i criteri". I dispacci di Xinhua e i
+  siti del governo cinese si leggono come documenti originali, quando la
+  notizia li collega.
+- "Cosa cambia" e "Il parere della redazione" non ripetono lo stesso concetto.
+
+### Fixed
+
+- **Le posizioni non si perdono più con le correzioni.** Ogni taglio o
+  correzione cancellava dalla bozza le posizioni prese: per questo in memoria
+  non ce n'era nessuna del Punto della Sera. Un articolo ritirato dal sito
+  toglie anche le sue.
+- Il direttore AI leggeva solo i primi 2.500 caratteri di ogni articolo, quindi
+  mai il parere della redazione, che sta in fondo: ora li legge interi (fino a
+  6.000 caratteri per scegliere, 9.000 per scrivere).
+
+### Added
+
+- `editor evening-preview <dominio> --date <giorno>` (ripetibile, `--out`
+  per una cartella): riscrive il Punto di una sera passata con quello che il
+  sito aveva online a quell'ora, con la domanda, le notizie scelte e quelle
+  escluse. Non salva e non pubblica niente; si paga solo il modello.
+- Nella bozza del Punto della Sera, "Perché queste notizie".
+
 ## 0.40.2
 
 ### Added

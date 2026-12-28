@@ -17,6 +17,7 @@ from editor.schedule import Runner
 from conftest import set_plan
 from test_drafts import accepted_proposal, chat
 from test_publishing import public_resolver
+from test_ui import logged_in
 
 CORE = "http://core.test/v1/llm/chat"
 
@@ -99,10 +100,30 @@ def _day(db, tenant, n=3):
     return site_id, dids, target
 
 
+def is_plan(msgs):
+    return "you decide what it is about" in msgs[0]["content"]
+
+
+def plan_reply(msgs, picks=None, **more):
+    """A plan of the director: the first article of today, or `picks`
+    [(id, role)]."""
+    today = msgs[1]["content"].split("Today's articles:")[1]
+    ids = [int(x) for x in re.findall(r"^\[(\d+)\]", today, re.M)]
+    picks = picks if picks is not None else [(i, "central" if n == 0 else "consequence") for n, i in enumerate(ids)]
+    return chat(json.dumps({
+        "format": "analysis", "question": "Che cosa cambia per chi abita a Bari?",
+        "answer": "La rete è finita, resta da vedere chi la usa.", "theme": "la fine dei lavori della fibra a Bari",
+        "picks": [{"id": i, "role": r, "adds": "Senza questa notizia manca la durata del cantiere."} for i, r in picks],
+        "limits": ["La fine dei lavori è dichiarata dall'azienda"], "new": "Mette in fila le fasi.",
+        "closing": "Quanti attiveranno la linea.", **more}))
+
+
 def _analysis(asked):
     def answer(request):
         msgs = json.loads(request.content)["messages"]
         asked.append(msgs)
+        if is_plan(msgs):
+            return plan_reply(msgs)
         if "editor-in-chief" in msgs[0]["content"]:
             return chat(json.dumps({"publish": True, "problems": [], "section": "Rete"}))
         ids = [int(x) for x in re.findall(r"^\[(\d+)\]", msgs[-1]["content"], re.M)]
@@ -138,9 +159,12 @@ def test_the_evening_analysis_reads_the_day_and_links_its_articles(db, tenant, m
     with respx.mock() as router:
         router.post(CORE).mock(side_effect=_analysis(asked))
         did = ev.write(db, tenant, site_id, core(), datetime.now(UTC), "Europe/Rome")
-    prompt = asked[0][-1]["content"]
-    assert "editorial director" in asked[0][0]["content"] and "Agenda setting" in asked[0][0]["content"]
-    assert all(f"Notizia numero {k} della giornata" in prompt for k in (1, 2, 3))
+    # First the choice, on the whole day; then the writing, from the articles chosen.
+    assert is_plan(asked[0]) and "rests on: " in asked[0][-1]["content"]
+    assert all(f"Notizia numero {k} della giornata" in asked[0][-1]["content"] for k in (1, 2, 3))
+    prompt = asked[1][-1]["content"]
+    assert "Question: Che cosa cambia per chi abita a Bari?" in prompt and "CENTRAL Notizia numero 1" in prompt
+    assert "La fine dei lavori è dichiarata dall'azienda" in prompt
     with db.tenant(tenant) as s:
         d = s.execute(select(m.drafts).where(m.drafts.c.id == did)).one()
         fmt = s.execute(select(m.proposals.c.format).where(m.proposals.c.id == d.proposal_id)).scalar()
@@ -156,6 +180,7 @@ def test_the_evening_analysis_reads_the_day_and_links_its_articles(db, tenant, m
     with respx.mock() as router:
         router.post(CORE).mock(side_effect=_analysis(asked))
         out = ap.finish(db, tenant, did, core(), sent.append)
+    assert "Question of the piece: Che cosa cambia per chi abita a Bari?" in asked[-1][-1]["content"]
     assert "evening analysis" in asked[-1][0]["content"] and "joins separate news events" not in asked[-1][0]["content"]
     assert out.get("target") == "sito", out
     with db.tenant(tenant) as s:
@@ -179,11 +204,13 @@ def test_the_evening_analysis_is_never_lost_for_its_headline(db, tenant, monkeyp
         assert ev.save(s, site_id, {"enabled": True, "hour": 21, "min_articles": 3})
         assert ap.save(s, site_id, {**ap.DEFAULTS, "enabled": True, "min_opportunity": 0, "hours": [0, 24],
                                     "min_sources": 2, "sections": ["Rete"], "target_id": target})
+        s.execute(update(m.publications).where(m.publications.c.draft_id.in_(dids)).values(
+            published_at=datetime(2026, 11, 6, 18, 0, tzinfo=UTC)))
     asked = []
     with respx.mock() as router:
         router.post(CORE).mock(side_effect=_analysis(asked))
         did = ev.write(db, tenant, site_id, core(), datetime(2026, 11, 6, 20, 5, tzinfo=UTC), "Europe/Rome")
-    assert "no more certain and no larger" in asked[0][0]["content"]
+    assert "state no more than the text does" in asked[1][0]["content"]
     verdicts = []
 
     def editor(refusals):
@@ -204,14 +231,15 @@ def test_the_evening_analysis_is_never_lost_for_its_headline(db, tenant, monkeyp
     assert out.get("target") == "sito" and out["plain_headline"] and len(sent) == 1, out
     with db.tenant(tenant) as s:
         d = s.execute(select(m.drafts).where(m.drafts.c.id == did)).one()
-    assert d.title == "Il Punto della Sera del 6 novembre" and d.status == "approved"
-    assert d.subtitle == "Il Punto della Sera. Le notizie del giorno lette insieme dal caporedattore AI."
-    assert "Il Punto della Sera del 6 novembre" in verdicts[-1]
+    # The theme, not the date alone: the section's list says what each evening was about.
+    assert d.title == "Il Punto della Sera · La fine dei lavori della fibra a Bari" and d.status == "approved"
+    assert d.subtitle == "Il Punto della Sera. Che cosa cambia per chi abita a Bari?"
+    assert "La fine dei lavori della fibra a Bari" in verdicts[-1]
 
     # Refused whatever its headline: it waits for a person.
     with respx.mock() as router:
         router.post(CORE).mock(side_effect=_analysis([]))
-        again = ev.write(db, tenant, site_id, core(), datetime(2026, 11, 7, 20, 5, tzinfo=UTC), "Europe/Rome",
+        again = ev.write(db, tenant, site_id, core(), datetime(2026, 11, 6, 20, 5, tzinfo=UTC), "Europe/Rome",
                          proposal_id=d.proposal_id)
     verdicts.clear()
     with respx.mock() as router:
@@ -274,3 +302,325 @@ def test_a_translation_that_copies_its_english_source_is_reworded_not_lost(db, t
         d = s.execute(select(m.drafts).where(m.drafts.c.id == tid)).one()
     assert len(asked) == 4 and "Words taken from the source" in asked[3][-1]["content"]
     assert d.status == "draft" and not d.flags and "reaches every district" in d.body_md
+
+
+# --- 28 December 2026: one question, only the stories it needs -------------------------------
+
+
+def _write(db, tenant, site_id, answer, now=None, **kw):
+    with respx.mock() as router:
+        router.post(CORE).mock(side_effect=answer)
+        return ev.write(db, tenant, site_id, core(), now or datetime.now(UTC), "Europe/Rome", **kw)
+
+
+def _draft(db, tenant, did):
+    with db.tenant(tenant) as s:
+        return s.execute(select(m.drafts).where(m.drafts.c.id == did)).one()
+
+
+def _ready(db, tenant, site_id, target=None, n=3):
+    with db.tenant(tenant) as s:
+        assert ev.save(s, site_id, {"enabled": True, "hour": 21, "min_articles": n})
+        if target:
+            assert ap.save(s, site_id, {**ap.DEFAULTS, "enabled": True, "min_opportunity": 0, "hours": [0, 24],
+                                        "min_sources": 2, "sections": ["Rete"], "target_id": target})
+
+
+def _one_story(asked, *texts, **plan):
+    """The director chooses today's first article alone and writes `texts`."""
+    def answer(request):
+        msgs = json.loads(request.content)["messages"]
+        asked.append(msgs)
+        ids = [int(x) for x in re.findall(r"^\[(\d+)\]", msgs[1]["content"].split("rticles:\n")[-1], re.M)]
+        if is_plan(msgs):
+            return plan_reply(msgs, [(ids[0], "central")], **plan)
+        lines = texts or ("A Bari la rete in fibra è completa.", "I lavori sono finiti.",
+                          "Resta da sapere quante famiglie la useranno.")
+        return chat(json.dumps({"sections": [{"heading": None, "claims": [
+            {"text": x, "sources": ids[:1]} for x in lines]}], "title": "Bari, la fibra c'è e ora serve usarla",
+            "subtitle": "La rete è finita"}))
+    return answer
+
+
+def test_a_story_left_out_is_only_a_link_and_never_reaches_the_writer(db, tenant, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, dids, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    asked = []
+    did = _write(db, tenant, site_id, _one_story(asked))
+    d = _draft(db, tenant, did)
+    assert "Notizia numero 1" in asked[1][-1]["content"]
+    assert "Notizia numero 2" not in asked[1][-1]["content"] and "Notizia numero 3" not in asked[1][-1]["content"]
+    text, links = d.body_md.split("## Le altre notizie di oggi")
+    assert "Notizia numero 2" not in text and text.rstrip().endswith("[^1]")
+    assert "- [Notizia numero 2 della giornata](https://blog.example/articoli/notizia-2)" in links
+    assert "Notizia numero 1" not in links.split("## Fonti")[0]  # already told
+    # A person's edit, or a cut, keeps the links.
+    with db.tenant(tenant) as s:
+        body = drafts.as_text(drafts.stored_claims(s, did))
+    drafts.edit_text(db, tenant, did, d.title, d.subtitle, body)
+    assert "## Le altre notizie di oggi" in _draft(db, tenant, did).body_md
+    # The reasons are on the proposal, for the draft's page.
+    with db.tenant(tenant) as s:
+        plan = s.execute(select(m.proposals.c.basis).where(m.proposals.c.id == d.proposal_id)).scalar()["plan"]
+    assert [p["title"] for p in plan["picks"]] == ["Notizia numero 1 della giornata"]
+    page = logged_in(db, tenant, "owner").get(f"/drafts/{did}").text
+    assert "Perché queste notizie" in page and "Che cosa cambia per chi abita a Bari?" in page
+
+
+def test_no_empty_list_when_every_story_is_in_the_piece(db, tenant, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    d = _draft(db, tenant, _write(db, tenant, site_id, _analysis([])))
+    assert "Le altre notizie" not in d.body_md and "others" not in d.seo
+
+
+def test_a_day_without_a_question_gets_a_declared_roundup(db, tenant, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    asked = []
+    did = _write(db, tenant, site_id, _one_story(asked, format="roundup", question=None, answer=None, theme=None),
+                 now=datetime.now(UTC))
+    d = _draft(db, tenant, did)
+    assert "tonight's roundup" in asked[1][0]["content"] and "Question:" not in asked[1][-1]["content"]
+    assert d.title.startswith("Il Punto della Sera del ") and "Rassegna" in d.subtitle and "opinion" not in d.seo
+
+
+def test_the_plan_is_checked():
+    from editor import evening_plan as ep
+
+    good = {"format": "analysis", "question": "Chi decide quali sistemi?", "answer": "Serve il criterio di chi valuta.",
+            "theme": "la legge cinese sull'IA", "picks": [
+                {"id": 9, "role": "precedent", "adds": "La stessa domanda in una causa."}, {"id": 1, "role": "central"}]}
+    check = ep.validator({1, 2}, {9})
+    assert [p["id"] for p in check(good)["picks"]] == [1, 9]
+    bad = [
+        {"picks": [{"id": 5, "role": "central"}]},  # not given
+        {"picks": [{"id": 1, "role": "central"}, {"id": 2, "role": "central", "adds": "x" * 20}]},
+        {"picks": [{"id": 1, "role": "central"}, {"id": 2, "role": "evidence", "adds": ""}]},  # no reason to be in
+        {"picks": [{"id": 1, "role": "central"}, {"id": 2, "role": "precedent", "adds": "x" * 20}]},  # today's
+        {"picks": [{"id": 9, "role": "central"}]},  # an earlier article is not today's story
+        {"question": ""}, {"picks": []},
+        {"format": "roundup", "picks": [{"id": 9}]},
+    ]
+    for change in bad:
+        try:
+            check({**good, **change})
+        except ValueError:
+            continue
+        raise AssertionError(change)
+
+
+def _past(db, tenant, site_id, did, target, days):
+    """An article of the site, published `days` ago."""
+    with db.tenant(tenant) as s:
+        when = datetime.now(UTC) - timedelta(days=days)
+        s.execute(update(m.publications).where(m.publications.c.draft_id == did).values(published_at=when))
+
+
+def _positions(db, tenant, site_id, positions):
+    from editor import line
+
+    with db.tenant(tenant) as s:
+        assert line._edit(s, site_id, lambda st: st.update(positions=positions, opinions=True))
+
+
+def test_a_position_is_recalled_from_the_article_that_took_it(db, tenant, monkeypatch):
+    """28 December 2026: the position of the 19th recalled with a note to the
+    article of the 28th. Only what was held, and online, at that hour."""
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, dids, target = _day(db, tenant, n=5)
+    _past(db, tenant, site_id, dids[4], target, 9)
+    _past(db, tenant, site_id, dids[3], target, 5)
+    _ready(db, tenant, site_id, target)
+    now = datetime.now(UTC)
+    ago = lambda d: (now - timedelta(days=d)).isoformat()  # noqa: E731
+    _positions(db, tenant, site_id, [
+        {"id": 4, "at": (now + timedelta(days=1)).isoformat(), "subject": "Dal futuro", "stance": "Presa domani.",
+         "draft_id": dids[0], "status": "active"},
+        {"id": 3, "at": ago(2), "subject": "Mai uscita", "stance": "L'articolo non è online.", "draft_id": 999999,
+         "status": "active"},
+        {"id": 1, "at": ago(9), "subject": "Fibra a Bari", "stance": "Conta chi la usa, non chi la posa.",
+         "draft_id": dids[4], "status": "changed", "changed_by": 4, "changed_at": (now + timedelta(days=1)).isoformat()}])
+    asked, tries = [], []
+
+    def answer(request):
+        msgs = json.loads(request.content)["messages"]
+        asked.append(msgs)
+        if is_plan(msgs):
+            first = int(re.search(r"^\[(\d+)\]", msgs[1]["content"].split("Today's articles:")[1], re.M).group(1))
+            return plan_reply(msgs, [(first, "central"), (dids[4], "precedent")])
+        tries.append(1)
+        today = int(re.search(r"^\[(\d+)\] CENTRAL", msgs[1]["content"], re.M).group(1))
+        cite = [today] if len(tries) == 1 else [dids[4]]
+        return chat(json.dumps({"sections": [{"heading": None, "claims": [
+            {"text": "A Bari la rete in fibra è completa.", "sources": [today]},
+            {"text": "Ci eravamo chiesti chi l'avrebbe usata.", "sources": cite},
+            {"text": "I lavori sono finiti.", "sources": [today]}]}], "title": "Bari, la fibra c'è",
+            "subtitle": "La rete è finita"}))
+
+    did = _write(db, tenant, site_id, answer, now=now)
+    plan = asked[0][-1]["content"]
+    assert f"Conta chi la usa, non chi la posa. (article {dids[4]})" in plan  # not yet changed at that hour
+    assert "Presa domani" not in plan and "Mai uscita" not in plan
+    assert "[%d] PRECEDENT" % dids[4] in asked[1][-1]["content"]
+    assert len(tries) == 2 and "without citing an article marked PRECEDENT" in asked[2][-1]["content"]
+    d = _draft(db, tenant, did)
+    assert "Ci eravamo chiesti chi l'avrebbe usata.[^2]" in d.body_md
+    assert "[^2]: [Notizia numero 5 della giornata](https://blog.example/articoli/notizia-5)" in d.body_md
+    assert "Notizia numero 5" not in d.body_md.split("## Le altre notizie di oggi")[1].split("## Fonti")[0]
+
+
+def test_what_is_cut_takes_the_closing_the_headline_and_the_positions_with_it(db, tenant, monkeypatch):
+    from editor import line
+
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, target = _day(db, tenant)
+    _ready(db, tenant, site_id, target)
+    _positions(db, tenant, site_id, [])
+    texts = ("A Bari la rete in fibra è completa.", "I lavori sono finiti.", "Il cantiere è costato troppo alla città.",
+             "La città ha la sua rete.", "Il quartiere vecchio è collegato.", "Per questo il costo decide il giudizio.")
+    did = _write(db, tenant, site_id, _one_story([], *texts))
+    with db.tenant(tenant) as s:
+        sd = s.execute(select(m.drafts.c.seo).where(m.drafts.c.id == did)).scalar()
+        s.execute(update(m.drafts).where(m.drafts.c.id == did).values(seo={**sd, "opinion": {
+            "evening": True, "positions": [
+                {"subject": "Costi", "stance": "Il costo decide il giudizio.", "changes": None},
+                {"subject": "Uso", "stance": "Una rete vale per chi la usa.", "changes": None}]}}))
+    reads = []
+
+    def answer(request):
+        msgs = json.loads(request.content)["messages"]
+        if "removed some sentences" in msgs[0]["content"]:
+            assert "Il cantiere è costato troppo" in msgs[-1]["content"].split("Removed:")[1]
+            return chat(json.dumps({"drop": [], "rewrite": {"4": "Per questo il giudizio spetta a chi userà la rete."},
+                                    "title": "Bari, la rete è finita", "subtitle": "Il giudizio spetta a chi la usa",
+                                    "seo_title": None, "seo_description": None, "positions": [1]}))
+        reads.append(msgs[-1]["content"])
+        cut = ["Il cantiere è costato troppo alla città."] if len(reads) == 1 else []
+        return chat(json.dumps({"publish": True, "problems": ["il costo non è nelle fonti"] if cut else [], "cut": cut}))
+
+    sent = []
+    with respx.mock() as router:
+        router.post(CORE).mock(side_effect=answer)
+        out = ap.finish(db, tenant, did, core(), sent.append)
+    d = _draft(db, tenant, did)
+    assert out.get("target") == "sito" and out["cut"] == 1 and len(sent) == 1, out
+    assert len(reads) == 2 and "spetta a chi userà la rete" in reads[1]  # read as it goes out
+    assert "costo" not in d.body_md and d.title == "Il Punto della Sera · Bari, la rete è finita"
+    with db.tenant(tenant) as s:
+        body = s.execute(select(m.editorial_profiles.c.body).where(
+            m.editorial_profiles.c.site_id == site_id, m.editorial_profiles.c.status == "approved")).scalar()
+    # The positions survive the correction (they were lost with every edit until 0.40.2), those left standing.
+    assert [p["subject"] for p in line.active(body)] == ["Uso"]
+
+
+def test_a_realignment_that_adds_something_is_refused(db, tenant, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    did = _write(db, tenant, site_id, _one_story([]))
+    d = _draft(db, tenant, did)
+    for new in ("Resta da sapere se 300 famiglie la useranno.", "Resta da sapere se Telecom la userà."):
+        with respx.mock() as router:
+            router.post(CORE).mock(return_value=chat(json.dumps({"rewrite": {"2": new}, "title": None})))
+            assert not ev.realign(db, tenant, d, ["x"], core())
+    assert _draft(db, tenant, did).body_md == d.body_md
+
+
+def test_written_again_it_keeps_to_the_plan_and_never_fills_up(db, tenant, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    did = _write(db, tenant, site_id, _one_story([]))
+    asked = []
+    again = _write(db, tenant, site_id, _one_story(asked), notes="la chiusa non regge",
+                   proposal_id=_draft(db, tenant, did).proposal_id)
+    assert "la chiusa non regge" in asked[0][-1]["content"]
+    assert "Never add stories to make up for what was refused" in asked[0][-1]["content"]
+    assert _draft(db, tenant, again).version == 2
+
+
+def test_the_preview_of_a_past_evening_stores_nothing(db, tenant, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+
+    def counts():
+        with db.tenant(tenant) as s:
+            return [len(s.execute(select(t)).all()) for t in (
+                m.drafts, m.proposals, m.source_items, m.sources, m.publications, m.jobs, m.proposal_citations)]
+
+    before, asked = counts(), []
+    with respx.mock(assert_all_called=False) as router:
+        router.post(CORE).mock(side_effect=_one_story(asked))
+        out = ev.preview(db, tenant, site_id, core(), datetime.now(UTC), "Europe/Rome")
+        # An hour at which nothing was online yet.
+        assert ev.preview(db, tenant, site_id, core(), datetime.now(UTC) - timedelta(days=2), "Europe/Rome") is None
+    assert counts() == before
+    assert out["left_out"] == ["Notizia numero 2 della giornata", "Notizia numero 3 della giornata"]
+    assert "Bari, la fibra c'è e ora serve usarla" in out["body"]
+
+
+def test_the_preview_command_writes_a_file_a_day(db, tenant, monkeypatch, tmp_path, capsys):
+    from editor import cli, runtime
+
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, dids, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    with db.tenant(tenant) as s:
+        domain = s.execute(select(m.sites.c.domain).where(m.sites.c.id == site_id)).scalar()
+        s.execute(update(m.publications).where(m.publications.c.draft_id.in_(dids)).values(
+            published_at=datetime(2026, 11, 6, 12, 0, tzinfo=UTC)))
+    monkeypatch.setattr(cli, "_db", lambda: db)
+    monkeypatch.setattr(runtime, "runner", lambda: SimpleNamespace(
+        core_for=lambda t: core(), tenants=lambda: [tenant]))
+    with respx.mock() as router:
+        router.post(CORE).mock(side_effect=_one_story([]))
+        cli.main(["evening-preview", domain, "--date", "2026-11-06", "--date", "2026-11-01",
+                  "--out", str(tmp_path)])
+    out = capsys.readouterr()
+    assert "2026-11-01: too few articles" in out.err
+    text = (tmp_path / "punto-2026-11-06.md").read_text()
+    assert "question: Che cosa cambia per chi abita a Bari?" in text and "  - Notizia numero 3" in text.split("left out:")[1]
+
+
+def test_a_withdrawn_article_takes_its_positions_with_it(db, tenant, monkeypatch):
+    from editor import line
+
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, dids, _ = _day(db, tenant, n=2)
+    _positions(db, tenant, site_id, [
+        {"id": 2, "subject": "Resta", "stance": "Questa resta in piedi.", "draft_id": dids[1], "status": "active"},
+        {"id": 1, "subject": "Ritirata", "stance": "Questa se ne va.", "draft_id": dids[0], "status": "active"}])
+    with db.tenant(tenant) as s:
+        line.withdrawn(s, site_id, dids[0])
+        body = s.execute(select(m.editorial_profiles.c.body).where(
+            m.editorial_profiles.c.site_id == site_id, m.editorial_profiles.c.status == "approved")).scalar()
+    assert [p["subject"] for p in line.active(body)] == ["Resta"]
+
+
+def test_the_translation_links_the_other_articles_in_its_language(db, tenant, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, dids, target = _day(db, tenant)
+    with db.tenant(tenant) as s:
+        d = s.execute(select(m.drafts).where(m.drafts.c.id == dids[1])).one()
+        tid = s.execute(insert(m.drafts).values(
+            tenant_id=tenant, proposal_id=d.proposal_id, site_id=site_id, version=90, title="Story number two",
+            body_md="x", language="en", status="approved", decided_by="test", flags=[], generated_by="model", seo={},
+            translation_of=dids[1]).returning(m.drafts.c.id)).scalar_one()
+        s.execute(insert(m.publications).values(
+            tenant_id=tenant, draft_id=tid, target_id=target, mode="publish", payload={}, status="published",
+            requested_by="test", decided_by="test", published_at=datetime.now(UTC),
+            external_url="https://blog.example/en/two"))
+        others = [{"draft_id": i, "title": "x", "url": "https://blog.example/x"} for i in dids[1:]]
+        found = ev.others_in(s, others, "en")
+    assert found == [{"draft_id": tid, "title": "Story number two", "url": "https://blog.example/en/two"}]
+
+
+def test_a_chinese_dispatch_is_a_document_and_not_a_landing_page():
+    link = SimpleNamespace(url="https://www.news.cn/20261228/x/c.html", in_nav=False)
+    page = SimpleNamespace(links=[link])
+    assert drafts.document_links(page, "https://www.ai4business.it/x") == [link.url]

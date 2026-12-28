@@ -3200,5 +3200,9 @@
  "Il direttore AI rilegge la linea editoriale": "El director IA revisa la línea editorial",
  "Il direttore AI non è riuscito a scrivere la linea editoriale: riprova da solo domani. Errore: {error}": "El director IA no ha podido escribir la línea editorial: lo volverá a intentar solo mañana. Error: {error}",
  "è azienda certificata": "es una empresa certificada",
- "Verifica su IAF CertSearch": "Verificar en IAF CertSearch"
+ "Verifica su IAF CertSearch": "Verificar en IAF CertSearch",
+ "Il caporedattore AI rilegge il Punto della Sera dopo i tagli": "El redactor jefe IA relee el Punto de la Noche tras los recortes",
+ "Perché queste notizie": "Por qué estas noticias",
+ "Nessuna notizia del giorno reggeva un'analisi: è una rassegna.": "Ninguna noticia del día sostenía un análisis: es un resumen.",
+ "Limiti da rispettare": "Límites que respetar"
 }
