@@ -240,7 +240,7 @@ _CRAFT = (
     "Give the limits by the way things are said (\"according to\", \"the company says\"), once each; a sentence of its own "
     "only for the one or two that change the answer. The piece is about the event, never an audit of who confirmed "
     "it. Count and say \"only\", \"the first\", \"two in two days\" only after checking it against the whole article and "
-    "its dates; never say that an act worked or limited the damage unless an article does. "
+    "its dates; add no detail to how things went (who came first, who from outside helped) that is not there; never say that an act worked or limited the damage unless an article does. "
     "Never write about sources in general (\"the available sources\") nor about your own reading (\"this is a "
     "reading, not a fact\"): a careful verb is enough. "
     "Tone: analytical, for people who decide, in the manner of Il Sole 24 Ore or The Economist, in the site's "
@@ -263,7 +263,7 @@ SYSTEM = (
     "below, for readers who have already read the day's news. You have already chosen its question, the answer "
     "it argues and the articles it needs, each with what it does for the answer. Rules: "
     "(1) One line of reasoning. Open with the central fact and why it raises the question; then every paragraph "
-    "moves towards the answer. Each article is used only for what it adds to the answer, not summed up: leave "
+    "moves towards the answer. The readers know the news: recall it in two or three sentences, then reason. Each article is used only for what it adds to the answer, not summed up: leave "
     "out its other details. Nothing else happened today as far as this piece is concerned: do not mention that "
     "there is other news. "
     "(2) Compare honestly: when two stories stand together say what differs between them, so nobody takes one for "
@@ -473,6 +473,21 @@ def uncited_recalls(article: drafts.Article, plan: dict) -> list[str]:
     return [c.text for c in article.claims if RECALL.search(c.text) and not past & set(c.sources)]
 
 
+# The piece talking about its own reading instead of the event: eleven times in the previews of 24 to 28
+# December 2026 ("l'articolo non dice", "nel materiale", "una lettura della redazione").
+_SAYS = {"it": r"(?:dic|precis|spieg|descriv|indic|riport|colleg|afferm|risult|chiarisc)", "en": r"(?:sa|state|explain|give|describe|mention)"}
+OWN_READING = re.compile(
+    r"\b(?:l'articolo|gli articoli|nessuno dei due articoli)\s+(?:lo\s+)?(?:non\s+)?(?:lo\s+)?" + _SAYS["it"] + r"\w*|"
+    r"\b(?:nell'articolo|dall'articolo|dagli articoli|nel materiale|(?:una )?lettura della (?:nostra )?redazione)\b|"
+    r"\b(?:the|neither|no) articles?\s+(?:does not |do not |doesn't |don't )?" + _SAYS["en"] + r"\w*|"
+    r"\b(?:in the material|the newsroom's reading)\b", re.IGNORECASE)
+
+
+def own_reading(article: drafts.Article) -> list[str]:
+    """Sentences about the articles read, not about what happened."""
+    return [c.text for c in article.claims if OWN_READING.search(c.text.replace("\u2019", "'"))]
+
+
 def _prompt(day: Day, plan: dict, sources: dict, notes: str | None) -> str:
     from .autopilot import brief_lines
 
@@ -500,7 +515,9 @@ def _prompt(day: Day, plan: dict, sources: dict, notes: str | None) -> str:
     for p in plan["picks"]:
         src = sources[p["id"]]
         role = f" {p['role'].upper()}" if p["role"] else ""
+        outlets = ", ".join(day.origins.get(src.id) or [])
         lines.append(f"[{src.id}]{role} {src.title} ({src.published or ''})\n"
+                     + (f"Rests on: {outlets}\n" if outlets else "")
                      + (f"What it is for: {p['adds']}\n" if p["adds"] else "") + f"{src.summary}\n{src.content[:TEXT]}")
     if notes:
         lines.append(f"\nA previous version was refused. Write it again and fix this: {notes}")
@@ -533,12 +550,14 @@ def compose(core, day: Day, notes: str | None = None, previous: dict | None = No
         except ValueError as e:
             problem = str(e)
         else:
-            recalls = uncited_recalls(article, plan)
-            if not article.flags and not recalls:
+            recalls, about = uncited_recalls(article, plan), own_reading(article)
+            if not article.flags and not recalls and not about:
                 break
             problem = "; ".join([drafts._problem(f, article, sources) for f in article.flags] + [
                 f"\"{x[:120]}\" recalls what the site wrote without citing an article marked PRECEDENT: cite it, or "
-                "take the recall out" for x in recalls])
+                "take the recall out" for x in recalls] + [
+                f"\"{x[:160]}\" talks about the articles read: name who says or does not say it (the company, the "
+                "report, the outlet), or take the remark out" for x in about])
         messages += [{"role": "assistant", "content": res.content},
                      {"role": "user", "content": f"Fix these problems and reply with the whole JSON again: {problem}"}]
     if article is None:

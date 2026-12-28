@@ -567,6 +567,37 @@ def test_the_director_sees_the_last_evenings_and_what_does_not_fit(db, tenant, m
             asked[0][-1]["content"].split("The last evenings")[1].split("Today's articles:")[0])
 
 
+def test_the_piece_is_about_the_event_and_not_about_what_was_read(db, tenant, monkeypatch):
+    """The previews of 24 to 28 December 2026: "che cosa è documentato?" as
+    question, and "l'articolo non dice" in the text."""
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    asked = []
+    first = _one_story([], "A Bari la rete in fibra è completa.", "L\u2019articolo non precisa quando.", "I lavori sono finiti.")
+    then = _one_story([])
+
+    def answer(request):
+        msgs = json.loads(request.content)["messages"]
+        asked.append(msgs)
+        if is_plan(msgs):
+            ids = [int(x) for x in re.findall(r"^\[(\d+)\]", msgs[1]["content"].split("Today's articles:")[1], re.M)]
+            return plan_reply(msgs, [(ids[0], "central")], question="Che cosa è documentato dei lavori a Bari?")
+        return (then if len(msgs) > 2 else first)(request)
+
+    d = _draft(db, tenant, _write(db, tenant, site_id, answer))
+    assert len(asked) == 4  # each sent back once; the second time the question stands
+    assert "what is proven or documented" in asked[1][-1]["content"]
+    assert "talks about the articles read" in asked[3][-1]["content"]
+    assert "articolo non precisa" not in d.body_md
+
+
+def test_an_article_of_a_law_is_not_the_piece_s_own_reading():
+    for text in ("L'articolo 5 dice chi risponde dei danni.", "Il progetto ha 81 articoli.",
+                 "Tom's Hardware non indica la base del confronto.", "Articles 5 and 6 say who pays."):
+        assert not ev.OWN_READING.search(text), text
+
+
 def test_the_preview_of_a_past_evening_stores_nothing(db, tenant, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
     site_id, _, _ = _day(db, tenant)

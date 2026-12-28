@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.41.2
+
+### Changed
+
+- **Punto della Sera, dopo la seconda prova** (24, 26 e 28 dicembre): i testi
+  erano più corretti, ma parlavano ancora di sé.
+  - "L'articolo non dice", "nel materiale", "una lettura della redazione": ora
+    le trova un controllo del programma, non solo l'istruzione, e la frase
+    torna indietro. Il direttore AI sa quale testata sta dietro ogni notizia e
+    può nominarla.
+  - Una domanda del tipo "che cosa è documentato?" torna indietro una volta: si
+    chiede che cosa cambia, e per chi.
+  - La notizia si richiama in due o tre frasi, poi si ragiona. Dividere un
+    articolo in noto e ignoto non basta per un'analisi.
+
 ## 0.41.1
 
 ### Changed

@@ -19,6 +19,7 @@ through the article of today that repeats it.
 from __future__ import annotations
 
 import math
+import re
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -94,6 +95,12 @@ def similar(day: list, earlier: list) -> list:
     return [by_id[i] for i in chosen]
 
 
+# "What is documented?": asked every evening in the previews of 20 to 28 December 2026, whatever the prompt said.
+PROOF = re.compile(
+    r"\b(?:documentat|dimostrat|provat|verificat|verificabil)[a-z]*\b|\bdi(?:cono|ce) (?:davvero|realmente)\b|"
+    r"\b(?:proven|documented|verified|verifiable|really (?:say|know)|bewiesen|belegt|nachgewiesen|prouvée?s?|avérée?s?|"
+    r"demostrad[oa]s?|probad[oa]s?)\b", re.IGNORECASE)
+
 SYSTEM = (
     "You are the editorial director of the news site named below. Tonight the site publishes the piece named "
     "below, for readers who have already read the day's news. Before anyone writes it, you decide what it is "
@@ -124,7 +131,8 @@ SYSTEM = (
     "earlier purchase when you speak of two). Correct the answer until it stands with them. "
     "(3) Say what the piece adds to what readers already have. Some articles end with the newsroom's view: "
     "the piece must not say it again; it needs a new consequence, a comparison, an objection or a change of "
-    "mind. "
+    "mind. Sorting what one article says into known and unknown adds nothing: if that is all you could do with a "
+    "story, take another one as the centre, or the roundup. "
     "(4) Keep the limits, five at most: only those without which the answer would mislead. A bill is "
     "not a law in force; an allegation is not a proven fact; a proposal is its author's; a test through an API "
     "is not a test of the app; a percentage has its denominator. When an article rests on a report or a summary "
@@ -158,6 +166,8 @@ def _text(value, limit: int = 400) -> str:
 
 
 def validator(today: set[int], earlier: set[int]):
+    sent_back = []
+
     def check(v) -> dict:
         if not isinstance(v, dict) or v.get("format") not in (ANALYSIS, ROUNDUP):
             raise ValueError('expected {"format": "analysis"|"roundup", "picks": [...], ...}')
@@ -200,6 +210,10 @@ def validator(today: set[int], earlier: set[int]):
         out["question"], out["answer"] = _text(v.get("question"), 280), _text(v.get("answer"), 600)
         if len(out["question"]) < 10 or len(out["answer"]) < 10 or not out["theme"]:
             raise ValueError("an analysis needs its question, its answer and its theme (else the format is roundup)")
+        if PROOF.search(out["question"]) and not sent_back:  # once: some evening it may be the right one
+            sent_back.append(True)
+            raise ValueError("the question asks what is proven or documented, as every evening. Ask what the facts change "
+                             "for someone, or choose another centre; keep it only if the news itself is a disputed proof")
         picks.sort(key=lambda p: p["role"] != CENTRAL)
         return out
     return check
