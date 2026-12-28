@@ -42,6 +42,7 @@ log = logging.getLogger(__name__)
 FORMAT = "evening"  # proposals.format of the analysis
 BY = "direttore AI"  # who decides on its proposal (not the automatic newsroom: it does not take a day's article)
 WINDOW = timedelta(hours=24)
+RECENT = 5  # past evening pieces the director is shown
 ARTICLES = "https://articles.redazia.invalid/"  # the newsroom's source rows for its own articles, never collected
 MAX_ARTICLES = 40  # read for one analysis, the latest first
 TEXT = 9000  # characters of each chosen article the writer reads: whole, its view at the end included
@@ -236,11 +237,15 @@ _CRAFT = (
     "certainty from the articles to the title: a bill, an allegation, a proposal or a test stays one everywhere. "
     "When an article rests on a report of a document, what the report leaves out is said of the report (\"the "
     "Xinhua summary does not give the criteria\"), never of the document (\"the law leaves the criteria open\"). "
+    "Give the limits by the way things are said (\"according to\", \"the company says\"), once each; a sentence of its own "
+    "only for the one or two that change the answer. The piece is about the event, never an audit of who confirmed "
+    "it. Count and say \"only\", \"the first\", \"two in two days\" only after checking it against the whole article and "
+    "its dates; never say that an act worked or limited the damage unless an article does. "
     "Never write about sources in general (\"the available sources\") nor about your own reading (\"this is a "
     "reading, not a fact\"): a careful verb is enough. "
     "Tone: analytical, for people who decide, in the manner of Il Sole 24 Ore or The Economist, in the site's "
     "language. No stock openings (\"In questa giornata\", \"Today was\"), no closing formulas (\"In "
-    "conclusione\", \"it will be necessary to verify\"). Write in your own words, never copying the articles' "
+    "conclusione\", \"it will be necessary to verify\", \"the fact that could change the judgement is\"). Write in your own words, never copying the articles' "
     "sentences. No em dashes, en dashes or double hyphens as pauses, no triplets of adjectives, none of the stock "
     "phrases of machine-written text (" + style.examples() + "). "
 )
@@ -270,12 +275,12 @@ SYSTEM = (
     "today's articles: go beyond it, do not repeat it. "
     "(4) The last paragraph closes the reasoning: the answer to the question, one circumscribed consequence, or "
     "the precise fact still to come that could change the judgement and why it matters. No new story there and no "
-    "heading such as \"Conclusions\". "
+    "heading such as \"Conclusions\". Say the answer in full once: do not state it again in other words along the way. "
     "(5) One hypothetical example is allowed when it makes the answer clearer, declared as such (\"take two "
     "hypothetical uses of the same assistant\"), without names or numbers, citing the article it explains. "
     + _CRAFT +
     "The title says the story and the question of this piece, in words of its own, never the title of one of the "
-    "articles nor close to it; the subtitle is one analytical sentence. Title, subtitle and search fields speak only "
+    "articles nor close to it; it is one clause of at most 90 characters; the subtitle is one analytical sentence. Title, subtitle and search fields speak only "
     "of the piece's subject, state no more than the text does, and do not put side by side stories whose "
     "relation the text explains. "
     "Length follows the reasoning: usually 350 to 900 words, less when one story is enough; never pad. The first "
@@ -367,6 +372,7 @@ class Day:
     positions: list[dict] = field(default_factory=list)
     sections: dict[int, str | None] = field(default_factory=dict)
     origins: dict[int, list[str]] = field(default_factory=dict)
+    recent: list[str] = field(default_factory=list)  # the last evenings' pieces, latest first
 
 
 @dataclass
@@ -388,6 +394,22 @@ def _origins(s, draft_ids: list[int]) -> dict[int, list[str]]:
         if name not in out.setdefault(r.draft_id, []):
             out[r.draft_id].append(name)
     return {k: sorted(v) for k, v in out.items()}
+
+
+def _recent(s, site_id: int, now: datetime) -> list[str]:
+    """The site's last evening pieces before `now`: title, and the question of
+    their plan. Without them every evening asked how much was proven
+    (the previews of 20 to 28 December 2026)."""
+    p, d, pr = m.publications.c, m.drafts.c, m.proposals.c
+    rows = s.execute(select(d.id, d.title, pr.basis, p.published_at).select_from(
+        m.publications.join(m.drafts, d.id == p.draft_id).join(m.proposals, pr.id == d.proposal_id)).where(
+        d.site_id == site_id, d.translation_of.is_(None), pr.format == FORMAT, p.status == "published",
+        p.published_at <= now - timedelta(hours=1)).order_by(p.published_at.desc()).limit(RECENT * 3))
+    out = {}
+    for r in rows:
+        question = ((r.basis or {}).get("plan") or {}).get("question")
+        out.setdefault(r.id, r.title + (f" ({question})" if question else ""))
+    return list(out.values())[:RECENT]
 
 
 def load(s, site_id: int, now: datetime, tz: str = "UTC") -> Day | None:
@@ -431,7 +453,8 @@ def load(s, site_id: int, now: datetime, tz: str = "UTC") -> Day | None:
                domain=s.execute(select(m.sites.c.domain).where(m.sites.c.id == site_id)).scalar() or "",
                rows={r.id: r for r in rows} | by_id, today=today, earlier=earlier,
                positions=[p for p in positions if p["draft_id"] in earlier],
-               sections={r.id: (r.seo or {}).get("section") for r in rows}, origins=_origins(s, list(today)))
+               sections={r.id: (r.seo or {}).get("section") for r in rows}, origins=_origins(s, list(today)),
+               recent=_recent(s, site_id, now))
 
 
 # "We wrote that": the site's own past, to be cited as itself (28 December 2026: the position of the
@@ -468,8 +491,11 @@ def _prompt(day: Day, plan: dict, sources: dict, notes: str | None) -> str:
             f"Question: {plan['question']}", f"Answer to argue: {plan['answer']}",
             f"What it adds to today's articles: {plan['new']}", f"Closing: {plan['closing']}",
         ]
+    if plan.get("against"):
+        lines += ["Facts that do not fit the answer (the text gives them where the reader would otherwise be misled):",
+                  *(f"- {x}" for x in plan["against"])]
     if plan["limits"]:
-        lines += ["Limits to keep, in the text and in the headline:", *(f"- {x}" for x in plan["limits"])]
+        lines += ["Limits to keep, in the text and in the headline (each said once at most, where it matters):", *(f"- {x}" for x in plan["limits"])]
     lines.append("Articles:")
     for p in plan["picks"]:
         src = sources[p["id"]]

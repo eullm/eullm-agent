@@ -30,10 +30,11 @@ ANALYSIS, ROUNDUP = "analysis", "roundup"
 CENTRAL, PRECEDENT = "central", "precedent"
 ROLES = (CENTRAL, "evidence", "objection", "consequence", "difference", "change", PRECEDENT)
 ARCHIVE_DAYS = 120
-SIMILAR = 2  # earlier articles offered for each article of the day
+SIMILAR = 3  # earlier articles offered for each article of the day
 ARCHIVE = 12  # earlier articles offered for their subject
 POSITIONS = 20  # positions offered, with their article
 COMMON = 0.08  # a word in more of the site's titles than this says little (seo.COMMON)
+LIMITS = 6  # limits kept, and facts against the answer
 READ = 6000  # characters of each article of the day
 READ_ALL = 150_000  # of all of them
 
@@ -101,19 +102,30 @@ SYSTEM = (
     "(1) Find ONE question the day's news allow you to answer better than any single article does, and a "
     "provisional answer the facts can bear. The centre is one article of today: the one with the consequences "
     "that matter most to this site's readers and enough facts to reason on, not the most popular one. "
+    "Prefer a question about what the facts change: for whom, what it costs, who gains or loses, what someone "
+    "should now do or decide differently. \"How much of this is proven?\" is a question only when the news itself is a "
+    "disputed proof; elsewhere what is not proven is a limit, not the subject. The questions of the last evenings are "
+    "given: do not ask the same kind of question again. "
+    "The answer says only what was measured or told: never that something weighs little or much, grows or "
+    "matters less, when no article gives a measure of it. "
     "(2) Then choose what else the answer needs. A story comes in only if it does something precise for it: it "
     "gives a proof (evidence), raises an objection (objection), shows a consequence (consequence), makes a "
     "difference clear (difference), documents a change (change), or is what the newsroom wrote before on the same "
     "question (precedent). Test each one: if the story were removed, which step of the answer would become less "
     "solid, less clear or less useful? If none, leave it out. A word in common, the same sector, the same "
     "company, \"both are about AI\", \"both are about computing power\" or being talked about are not reasons. Two "
-    "different events may stay together when comparing them explains something precise; say what differs. One "
+    "different events may stay together when comparing them explains something precise; say what differs. Judge a "
+    "proposal, a product or a study on what its author says it is for: never pair it with an event it does not claim "
+    "to address to find it wanting. One "
     "article alone is often the best choice: never add a story to fill the piece or to cover the day. The "
     "order in which the articles are listed means nothing. "
+    "Then read the chosen articles again, whole, against your answer: \"against\" lists the facts in them, and in the "
+    "earlier articles given, that contradict it, narrow it or do not fit it (a fourth case when you count three, an "
+    "earlier purchase when you speak of two). Correct the answer until it stands with them. "
     "(3) Say what the piece adds to what readers already have. Some articles end with the newsroom's view: "
     "the piece must not say it again; it needs a new consequence, a comparison, an objection or a change of "
     "mind. "
-    "(4) Keep the limits: for each fact the answer rests on, what must not be lost when it is summed up. A bill is "
+    "(4) Keep the limits, five at most: only those without which the answer would mislead. A bill is "
     "not a law in force; an allegation is not a proven fact; a proposal is its author's; a test through an API "
     "is not a test of the app; a percentage has its denominator. When an article rests on a report or a summary "
     "of a document, what the report does not say is unknown, never missing from the document. Articles resting on "
@@ -133,6 +145,7 @@ SYSTEM = (
     'judgement>", '
     '"picks": [{"id": <id>, "role": "central|evidence|objection|consequence|difference|change|precedent", '
     '"adds": "<what the answer loses without it, one sentence>"}], '
+    '"against": ["<a fact that does not fit the answer, and how the answer takes it in, one sentence>"], '
     '"limits": ["<one limit, one sentence>"], '
     '"new": "<what the piece adds to the articles and views of today, one sentence>", '
     '"closing": "<what the reader is left with: the answer, one consequence, or the precise fact still to come '
@@ -177,7 +190,8 @@ def validator(today: set[int], earlier: set[int]):
         if not picks:
             raise ValueError("no story chosen")
         out = {"format": v["format"], "theme": _text(v.get("theme"), 90), "picks": picks, "question": "", "answer": "",
-               "limits": [x for x in (_text(x) for x in v.get("limits") or [] if isinstance(x, str)) if x][:10],
+               "limits": [x for x in (_text(x) for x in v.get("limits") or [] if isinstance(x, str)) if x][:LIMITS],
+               "against": [x for x in (_text(x) for x in v.get("against") or [] if isinstance(x, str)) if x][:LIMITS],
                "new": _text(v.get("new")), "closing": _text(v.get("closing"))}
         if v["format"] == ROUNDUP:
             return out
@@ -213,6 +227,9 @@ def prompt(day, notes: str | None = None, previous: dict | None = None) -> str:
     if day.earlier:
         lines.append("Earlier articles of the site (id, date, title: subtitle):")
         lines += [f"[{x.id}] {x.published} {x.title}: {x.summary}" for x in day.earlier.values()]
+    if day.recent:
+        lines.append("The last evenings (title, and question when known):")
+        lines += [f"- {x}" for x in day.recent]
     lines.append("Today's articles:")
     read = min(READ, READ_ALL // max(1, len(day.today)))
     for x in day.today.values():
@@ -236,5 +253,7 @@ def lines_for_check(plan: dict | None) -> list[str]:
         return ["The piece is a declared roundup: separate stories, with no common thesis. Refuse any sentence that "
                 "ties them together."]
     return [f"Question of the piece: {plan.get('question')}", f"Answer it argues: {plan.get('answer')}",
+            *(["Facts of the articles that do not fit the answer, which the text must not hide:",
+               *(f"- {x}" for x in plan["against"])] if plan.get("against") else []),
             *(["Limits the text, the title and the subtitle must keep:", *(f"- {x}" for x in plan["limits"])]
               if plan.get("limits") else [])]

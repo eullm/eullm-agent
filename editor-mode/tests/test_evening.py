@@ -543,6 +543,30 @@ def test_written_again_it_keeps_to_the_plan_and_never_fills_up(db, tenant, monke
     assert _draft(db, tenant, again).version == 2
 
 
+def test_the_director_sees_the_last_evenings_and_what_does_not_fit(db, tenant, monkeypatch):
+    """The previews of 20 to 28 December 2026: every evening the same
+    question, and a fourth case left out of "three uses"."""
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, target = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    asked = []
+    did = _write(db, tenant, site_id, _one_story(asked, against=["Una fase su tre è solo annunciata."]))
+    assert "The last evenings" not in asked[0][-1]["content"]
+    assert "- Una fase su tre è solo annunciata." in asked[1][-1]["content"]
+    now = datetime.now(UTC)
+    with db.tenant(tenant) as s:
+        s.execute(insert(m.publications).values(
+            tenant_id=tenant, draft_id=did, target_id=target, mode="publish", payload={}, status="published",
+            requested_by="test", decided_by="test", published_at=now + timedelta(hours=1), external_url="https://x.it/p"))
+    asked = []
+    _write(db, tenant, site_id, _one_story(asked), now=now)  # not yet out at that hour
+    assert "The last evenings" not in asked[0][-1]["content"]
+    asked = []
+    _write(db, tenant, site_id, _one_story(asked), now=now + timedelta(hours=3))
+    assert ("serve usarla (Che cosa cambia per chi abita a Bari?)" in
+            asked[0][-1]["content"].split("The last evenings")[1].split("Today's articles:")[0])
+
+
 def test_the_preview_of_a_past_evening_stores_nothing(db, tenant, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
     site_id, _, _ = _day(db, tenant)
