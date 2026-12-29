@@ -14,7 +14,7 @@ import logging
 import re
 import unicodedata
 from importlib import metadata
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import quote, unquote
 from zoneinfo import ZoneInfo
 
@@ -25,7 +25,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import connect, evergreen, line, menus, montage, opportunity as oppo, queue, ratelimit, readers, rubrics
 from .seo import slugify as seo_slug
-from . import activity as act, accounts, auth, autopilot, billing, credits, delivery, drafts, evening, i18n, jobs, manage, models as m, news_base, profile as prof, proposals as props, images, publishing, quotas, repo, tenant_data, translate as tr, trends, trials, usage, vault, searchconsole, videos as vids, weekly
+from . import activity as act, accounts, auth, autopilot, billing, credits, delivery, drafts, evening, i18n, jobs, manage, models as m, news_base, profile as prof, proposals as props, images, publishing, quality, quotas, refresh, repo, tenant_data, translate as tr, trends, trials, usage, vault, searchconsole, videos as vids, weekly
 from .i18n import N_, t
 from .markdown import to_html
 
@@ -2322,6 +2322,8 @@ def register(app, ctx) -> None:
             vstate = video_state(s)
             return render(request, "draft.html.j2", c, s, "drafts", _sites=(sites, site), d=d, evening_plan=plan, sections=sections,
                           videos=vids.of_draft(s, d.id), vstate=vstate,
+                          update_reasons=quality.UPDATE_REASONS, suggestion=(found := refresh.of_article(s, d.proposal_id)),
+                          suggested="news" if found and found.status == "writing" else "",
                           ideas_busy=f"draft {d.id}" in vstate["ideas"],
                           site_sections=site_sections, courses=courses,
                           original=original, translations=[x for x in family if x.translation_of],
@@ -2775,12 +2777,12 @@ def register(app, ctx) -> None:
         return done(back, t("Pubblicazione partita per {n} articoli: la segui nel riquadro Attività.", n=n))
 
     @app.post("/ui/publications/{pub_id}/update")
-    def ui_pub_update(pub_id: int, draft_id: int = Form(0), section: str = Form(""),
+    def ui_pub_update(pub_id: int, draft_id: int = Form(0), section: str = Form(""), reason: str = Form(""),
                       c: auth.Caller = Depends(ctx.need("owner"))):
         """The director puts the current text (or a version written again)
         online in place of the published one."""
         with db.tenant(c.tenant_id) as s:
-            pub = s.execute(select(m.publications.c.draft_id, m.publications.c.status)
+            pub = s.execute(select(m.publications.c.draft_id, m.publications.c.status, m.publications.c.withdrawn_at)
                             .where(m.publications.c.id == pub_id)).first()
             back = f"/drafts/{draft_id or (pub.draft_id if pub else '')}"
             if pub is None or pub.status != "published":
@@ -2788,9 +2790,12 @@ def register(app, ctx) -> None:
             d = s.execute(select(m.drafts.c.status).where(m.drafts.c.id == (draft_id or pub.draft_id))).first()
             if d is None or d.status != "approved":
                 return done(back, t("Approva prima la bozza: online va solo quello che un direttore ha approvato."))
+        if pub.withdrawn_at is None and reason not in quality.UPDATE_REASONS:
+            return done(back, t("Scegli perché aggiorni l'articolo: un errore, un fatto nuovo o solo la forma."))
         file_under(c, draft_id or pub.draft_id, section)
         queue.enqueue(db, c.tenant_id, "change", f"update {pub_id}",
-                      {"publication_id": pub_id, "op": "update", "draft_id": draft_id or None, "by": c.name})
+                      {"publication_id": pub_id, "op": "update", "draft_id": draft_id or None, "by": c.name,
+                       "reason": reason if pub.withdrawn_at is None else None})
         return done(back, t("Aggiornamento in corso: lo segui nel riquadro Attività."))
 
     @app.post("/ui/publications/{pub_id}/withdraw")
@@ -2877,6 +2882,64 @@ def register(app, ctx) -> None:
                                    for r in rows if r.status != "pending_approval"],
                           targets=targets, kinds=TARGET_KINDS, stored=vault.stored(s), langs=tr.LANGUAGES,
                           secret_var=lambda name: _secret_var(c.tenant_id, name))
+
+    # --- Lavoro della redazione (quality.py, refresh.py) ----------------------------
+
+    @app.get("/quality", response_class=HTMLResponse)
+    def quality_view(request: Request, by: str = "week", d: str = "", open: str = "",
+                     c: auth.Caller = Depends(viewer)):
+        with db.tenant(c.tenant_id) as s:
+            _, site = current_site(s, request)
+            tz = zone(s)
+        today = datetime.now(tz).date()
+        by = by if by in ("day", "week", "month") else "week"
+        try:
+            pick = min(date.fromisoformat(d), today) if d else today
+            start, end = quality.period(by, pick)
+            before, after = quality.period(by, start - timedelta(days=1))[0], end + timedelta(days=1)
+        except (ValueError, OverflowError):
+            pick = today
+            start, end = quality.period(by, pick)
+            before, after = quality.period(by, start - timedelta(days=1))[0], end + timedelta(days=1)
+        numbers = quality.totals(db, c.tenant_id, site.id, start, end, tz) if site else {}
+        with db.tenant(c.tenant_id) as s:
+            facts = quality.facts(s, site.id, open, start, end, tz) if site and open in quality.OPENS else []
+            return render(request, "quality.html.j2", c, s, "quality", page="quality", by=by, pick=pick, start=start, end=end,
+                          before=before, after=after if after <= today else None, numbers=numbers, open=open,
+                          facts=facts, began=quality.since(s, site.id, tz) if site else None, groups=quality.GROUPS,
+                          metrics=quality.METRICS, reasons=quality.REASONS, opens=quality.OPENS,
+                          suggestions=refresh.waiting(s, site.id) if site else [])
+
+    @app.post("/ui/suggestions/{sid}")
+    def ui_suggestion(sid: int, act: str = Form(...), c: auth.Caller = Depends(ctx.need("editor"))):
+        """An article online for which a new fact came: written again with it, or left as it is."""
+        if act == "dismiss":
+            refresh.dismiss(db, c.tenant_id, sid, c.name)
+            return done("/quality", t("Va bene: l'articolo resta com'è."))
+        if act != "write":
+            raise HTTPException(400, "unknown action")
+        if ctx.core is None:
+            return done("/quality", t("Nessun Core configurato: per riscrivere serve un modello."))
+        args = refresh.take(db, c.tenant_id, sid, c.name)
+        if args is None:
+            return done("/quality", t("Questo suggerimento è già stato deciso."))
+        queue.enqueue(db, c.tenant_id, "draft", f"redo {args['replaces']}", args)
+        return done("/quality", t("Nuova versione in scrittura: la trovi in Bozze quando è pronta. "
+                                  "La rileggi, la approvi e poi la metti online al posto di questa."))
+
+    @app.post("/ui/drafts/{draft_id}/corrected")
+    def ui_corrected(draft_id: int, note: str = Form(""), c: auth.Caller = Depends(ctx.need("owner"))):
+        """An error the director corrected on the site itself: Redazia did not see it."""
+        with db.tenant(c.tenant_id) as s:
+            d = s.execute(select(m.drafts).where(m.drafts.c.id == draft_id)).first()
+            if d is None:
+                raise HTTPException(404, "draft not found")
+            if not s.execute(select(m.publications.c.id).where(
+                    m.publications.c.draft_id == draft_id, m.publications.c.status == "published",
+                    m.publications.c.mode == "publish").limit(1)).first():
+                return done(f"/drafts/{draft_id}", t("Questo articolo non è pubblicato."))
+            quality.corrected(s, c.tenant_id, d, "outside", c.name, " ".join(note.split())[:300])
+        return done(f"/drafts/{draft_id}", t("Rettifica segnata in Lavoro della redazione."))
 
     # --- feedback from readers (readers.py), in trial -------------------------
 
@@ -3009,7 +3072,7 @@ def register(app, ctx) -> None:
                            .order_by(t.c.revoked_at.is_not(None), t.c.created_at)).all() if c.can("owner") else []
         owner = c.can("owner")
         w = m.weekly_reports.c
-        reports = s.execute(select(w.id, w.week_start, w.sent_at, w.sent_to, w.send_error)
+        reports = s.execute(select(w.id, w.week_start, w.period, w.sent_at, w.sent_to, w.send_error)
                             .order_by(w.week_start.desc()).limit(8)).all()
         return render(request, "settings.html.j2", c, s, "settings", status_code=status_code, usage=usage,
                       reports=reports,
@@ -3085,11 +3148,12 @@ def register(app, ctx) -> None:
         return datetime.now(zone(s)).date() - timedelta(days=7)
 
     @app.get("/reports/preview", response_class=HTMLResponse)
-    def weekly_preview(c: auth.Caller = Depends(viewer)):
+    def weekly_preview(period: str = "week", c: auth.Caller = Depends(viewer)):
         """The report of the last seven days, as it would arrive now."""
         with db.tenant(c.tenant_id) as s:
-            start = last_week_start(s)
-        _, _, (_, _, page) = weekly.build(db, c.tenant_id, start, weekly_settings(), store=False)
+            start = datetime.now(zone(s)).date().replace(day=1) if period == "month" else last_week_start(s)
+        _, _, (_, _, page) = weekly.build(db, c.tenant_id, start, weekly_settings(), store=False,
+                                          period="month" if period == "month" else "week")
         return HTMLResponse(page)
 
     @app.get("/reports/{rid}", response_class=HTMLResponse)

@@ -381,7 +381,7 @@ def test_the_writer_files_the_article_under_a_section_and_the_director_can_chang
     owner = logged_in(db, tenant, "owner")
     page = owner.get(f"/drafts/{did}").text
     assert f'action="/ui/publications/{pid}/update"' in page and page.count('name="section"') == 2
-    assert owner.post(f"/ui/publications/{pid}/update", data={"section": "Rete"},
+    assert owner.post(f"/ui/publications/{pid}/update", data={"section": "Rete", "reason": "form"},
                       follow_redirects=False).status_code == 303
     with db.tenant(tenant) as s:
         assert s.execute(select(m.drafts.c.seo).where(m.drafts.c.id == did)).scalar()["section"] == "Rete"

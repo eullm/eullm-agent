@@ -32,7 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from . import drafts, evening_plan, line, models as m, quotas, repo, seo, style, usage
+from . import drafts, evening_plan, line, models as m, quality, quotas, repo, seo, style, usage
 from .core_client import CoreError, extract_json
 from .i18n import N_
 from .progress import step
@@ -741,6 +741,8 @@ def realign(db, tenant_id: str, d, removed: list[str], core) -> bool:
         drafts.edit_text(db, tenant_id, d.id, title, subtitle, drafts.as_text(kept), search=search)
     except (ValueError, LookupError):
         return False
+    with db.tenant(tenant_id) as s:
+        quality.sentences(s, tenant_id, d, quality.rewording([c["text"] for c in claims], [c["text"] for c in kept], "aligned"))
     if positions:
         left = [p for n, p in enumerate(positions) if n in v["positions"]]
         with db.tenant(tenant_id) as s:

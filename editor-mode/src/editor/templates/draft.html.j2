@@ -1,4 +1,5 @@
 {% extends "base.html.j2" %}
+{% macro why_update(chosen='') %}<label class="field">{{ _('Perché lo aggiorni') }}<select name="reason" required><option value="">{{ _('Scegli il motivo') }}</option>{% for key, label in update_reasons.items() %}<option value="{{ key }}" {% if key == chosen %}selected{% endif %}>{{ _(label) }}</option>{% endfor %}</select></label>{% endmacro %}
 {% macro rubric() %}{% if site_sections and not d.translation_of %}<label class="field">{{ _('Rubrica') }}<select name="section">{% if not sd.section %}<option value="">{{ _('Nessuna') }}</option>{% elif sd.section not in site_sections %}<option value="" selected>{{ sd.section }}</option>{% endif %}{% for x in site_sections %}<option value="{{ x }}" {% if sd.section == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></label>{% endif %}{% endmacro %}
 {% block title %}{{ d.title }}{% endblock %}
 {% block main %}
@@ -162,7 +163,7 @@
         {% if p.id in stale_cover and d.status == 'approved' %}<p class="notice" style="margin: 6px 0;">{{ _('La copertina è cambiata dopo la pubblicazione: online c\'è ancora quella vecchia. Premi «Aggiorna sul sito» per sostituirla.') }}</p>{% endif %}
         <div class="row" style="flex-wrap: wrap; gap: 8px;">
           {% if d.status == 'approved' %}
-          <form class="inline row" method="post" action="/ui/publications/{{ p.id }}/update" style="gap: 6px; align-items: end;">{% if p.kind == 'wordpress' %}{{ rubric() }}{% endif %}<button class="btn sm" type="submit">{{ _('Rimetti online') if p.withdrawn_at else _('Aggiorna sul sito') }}</button></form>
+          <form class="inline row" method="post" action="/ui/publications/{{ p.id }}/update" style="gap: 6px; align-items: end;">{% if p.kind == 'wordpress' %}{{ rubric() }}{% endif %}{% if not p.withdrawn_at %}{{ why_update() }}{% endif %}<button class="btn sm" type="submit">{{ _('Rimetti online') if p.withdrawn_at else _('Aggiorna sul sito') }}</button></form>
           {% endif %}
           {% if not p.withdrawn_at %}
           <form class="inline row" method="post" action="/ui/publications/{{ p.id }}/withdraw" style="gap: 6px; align-items: center;">
@@ -184,13 +185,30 @@
         <strong>{{ _('Questa è una nuova versione di un articolo già online') }}</strong>
         {% if d.status == 'approved' %}
           {% for o in online_old %}
-          <form class="inline" method="post" action="/ui/publications/{{ o.id }}/update"><input type="hidden" name="draft_id" value="{{ d.id }}"><button class="btn sm pri" type="submit">{{ _('Pubblica al posto della versione online ({name})', name=o.name) }}</button></form>
+          <form class="inline" method="post" action="/ui/publications/{{ o.id }}/update"><input type="hidden" name="draft_id" value="{{ d.id }}">{{ why_update(suggested) }}<button class="btn sm pri" type="submit">{{ _('Pubblica al posto della versione online ({name})', name=o.name) }}</button></form>
           {% endfor %}
           <span class="hint">{{ _('Stesso indirizzo: chi aveva il link legge la nuova versione.') }}</span>
         {% else %}
           <span class="hint">{{ _('Rileggila e approvala: poi la metti online al posto della <a href="/drafts/{id}">versione pubblicata</a>.', id=replaces) }}</span>
         {% endif %}
       </div>
+      {% endif %}
+      {% if suggestion and suggestion.draft_id == d.id %}
+      <div class="dashed">
+        <strong>{{ _('È arrivato un fatto nuovo su questo articolo') }}</strong>
+        <p>{{ suggestion.fact }}</p>
+        <a class="btn sm" href="/quality#u-{{ suggestion.id }}">{{ _('Vedi e decidi') }}</a>
+      </div>
+      {% endif %}
+      {% if pubs|selectattr('status', 'equalto', 'published')|selectattr('mode', 'equalto', 'publish')|list and caller.can('owner') %}
+      <details>
+        <summary class="hint">{{ _('Ho corretto fuori da Redazia') }}</summary>
+        <form method="post" action="/ui/drafts/{{ d.id }}/corrected" class="form-grid">
+          <label class="field">{{ _('Che cosa era sbagliato (facoltativo)') }}<input name="note" maxlength="300"></label>
+          <div><button class="btn sm" type="submit">{{ _('Segna la rettifica') }}</button></div>
+        </form>
+        <p class="hint">{{ _('Per un errore corretto direttamente sul sito: qui non cambia niente, si conta solo come rettifica in Lavoro della redazione.') }}</p>
+      </details>
       {% endif %}
       {% if pubs|selectattr('status', 'equalto', 'published')|list and caller.can('editor') and not d.translation_of %}
       {% if redoing %}

@@ -242,7 +242,7 @@ def test_pages_for_report_search_console_and_first_steps(db, tenant, monkeypatch
     desk = c.get("/").text
     assert "Continua i primi passi" in desk
     settings = c.get("/settings").text
-    assert "Rapporto settimanale" in settings and 'name="weekly_report"' in settings
+    assert "Rapporti settimanali e mensili" in settings and 'name="weekly_report"' in settings
     preview = c.get("/reports/preview")
     assert preview.status_code == 200 and "Bari in fibra" not in preview.text and "blog.example" in preview.text
     monkeypatch.delenv("EDITOR_GSC_KEY", raising=False)
@@ -257,4 +257,4 @@ def test_pages_for_report_search_console_and_first_steps(db, tenant, monkeypatch
     assert "Spento: si riaccende in Preferenze." in c.get("/settings").text
     viewer = logged_in(db, tenant, "viewer")
     assert viewer.post(f"/ui/sites/{site_id}/search-console", data={"prop": ""}).status_code == 403
-    assert re.search(r"Rapporto settimanale", viewer.get("/settings").text)
+    assert re.search(r"Rapporti settimanali e mensili", viewer.get("/settings").text)

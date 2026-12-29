@@ -372,7 +372,8 @@ weekly_reports = Table(
     metadata,
     Column("id", BigInteger, primary_key=True),
     _tenant(),
-    Column("week_start", Date, nullable=False),
+    Column("week_start", Date, nullable=False),  # the first day of the period
+    Column("period", Text, nullable=False, default="week"),  # week, month
     Column("body_md", Text, nullable=False),
     Column("body_html", Text, nullable=False),
     Column("sent_to", JSONB),
@@ -914,4 +915,66 @@ reader_messages = Table(
     Column("address_hash", Text),
     Column("created_at", _ts()),
     Column("confirmed_at", _ts()),
+)
+
+# The register of the newsroom's work (quality.py): facts, each once, and the day's totals.
+quality_events = Table(
+    "quality_events",
+    metadata,
+    Column("id", BigInteger, primary_key=True),
+    _tenant(),
+    Column("site_id", BigInteger),  # null: a round of the archive
+    Column("at", _ts()),
+    Column("kind", Text, nullable=False),
+    Column("key", Text, nullable=False),
+    Column("reason", Text),
+    Column("ref", JSONB, nullable=False, default=dict),
+    Column("version", Text),
+)
+
+quality_daily = Table(
+    "quality_daily",
+    metadata,
+    Column("tenant_id", Text, ForeignKey("editor.tenants.tenant_id"), primary_key=True),
+    Column("site_id", BigInteger, primary_key=True),
+    Column("day", Date, primary_key=True),
+    Column("metric", Text, primary_key=True),
+    Column("value", Integer, nullable=False),
+    Column("detail", JSONB),
+    Column("version", Text),
+)
+
+# An article online and the new fact that touches it (refresh.py).
+update_suggestions = Table(
+    "update_suggestions",
+    metadata,
+    Column("id", BigInteger, primary_key=True),
+    _tenant(),
+    Column("site_id", BigInteger, nullable=False),
+    Column("draft_id", BigInteger, nullable=False),
+    Column("proposal_id", BigInteger, nullable=False),  # the article's
+    Column("items", JSONB, nullable=False, default=list),  # the news with the fact
+    Column("fact", Text, nullable=False),
+    Column("status", Text, nullable=False, default="open"),  # open, writing, done, dismissed
+    Column("created_at", _ts()),
+    Column("decided_at", _ts()),
+    Column("decided_by", Text),
+)
+
+# The public diary's entries, prepared from each release (diary.py): owner connection only.
+diary_entries = Table(
+    "diary_entries",
+    metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("slug", Text, nullable=False, unique=True),
+    Column("version", Text),
+    Column("state", Text, nullable=False),  # draft, approved, published, discarded, skipped
+    Column("entry", JSONB, nullable=False, default=dict),
+    Column("channels", JSONB, nullable=False, default=dict),
+    Column("note", Text),
+    Column("error", Text),
+    Column("created_at", _ts()),
+    Column("updated_at", _ts()),
+    Column("decided_by", Text),
+    Column("published_at", _ts()),
 )

@@ -29,6 +29,7 @@ from . import models as m
 
 # Children before parents, the tenant last.
 DELETE_ORDER = [
+    "quality_events", "quality_daily", "update_suggestions",
     "publications", "publish_targets", "feeds",
     "videos", "draft_images", "draft_claim_sources", "draft_claims", "drafts",
     "proposal_citations", "proposals", "opportunity_scores",
@@ -246,3 +247,20 @@ def prune(db, tenant_id: str, now: datetime | None = None, days: int | None = No
         older = select(ranked.c.id).where(ranked.c.rn > 1)
         scores = s.execute(delete(ts).where(ts.c.id.in_(older))).rowcount
     return {"items": items, "observations": observations, "jobs": jobs, "scores": scores, "signatures": signatures}
+
+
+OPPORTUNITY_DAYS = 2  # the briefing reads the last day's scores
+
+
+def prune_opportunity(db, tenant_id: str, now: datetime | None = None) -> int:
+    """Opportunity scores: every scoring adds a row per topic and only the
+    latest is read (by site, and by the profile it was made under:
+    direction_from_choices). The older ones go, the last two days' stay.
+    In a transaction of its own: the first time there may be months of them."""
+    os_ = m.opportunity_scores
+    ranked = select(os_.c.id, os_.c.computed_at, func.row_number().over(
+        partition_by=(os_.c.site_id, os_.c.topic_id, os_.c.profile_id), order_by=os_.c.id.desc()).label("rn")).subquery()
+    older = select(ranked.c.id).where(ranked.c.rn > 1,
+                                      ranked.c.computed_at < (now or datetime.now(UTC)) - timedelta(days=OPPORTUNITY_DAYS))
+    with db.tenant(tenant_id) as s:
+        return s.execute(delete(os_).where(os_.c.id.in_(older))).rowcount or 0

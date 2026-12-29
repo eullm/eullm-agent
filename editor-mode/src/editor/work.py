@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 import httpx
 from sqlalchemy import func, select
 
-from . import autopilot, delivery, drafts, evening as ev, images, line, menus, models as m, picks, profile as prof, proposals, quotas, sources, translate as tr, videos
+from . import autopilot, delivery, drafts, evening as ev, images, line, menus, models as m, picks, profile as prof, proposals, quality, quotas, sources, translate as tr, videos
 from .core_client import CoreError
 from .i18n import N_
 from .progress import step
@@ -20,13 +20,14 @@ log = logging.getLogger(__name__)
 
 
 def handlers(db, http_factory=None, core=None, publisher=None, runner=None, imager=None, mail=None,
-             public_url: str = "", videomaker=None) -> Handlers:
+             public_url: str = "", videomaker=None, admin=None) -> Handlers:
     """http_factory: () -> httpx.Client reading the web through the Core;
     core: CoreClient for the model; runner: schedule.Runner for the tick;
     imager: images.Imager for the cover images (None: drafts have none);
     mail: delivery.smtp_sender for the approved articles (None: no SMTP);
     public_url: the dashboard's address, for the image links in the emails;
-    videomaker: videos.OpenRouterVideo for the social videos (None: none).
+    videomaker: videos.OpenRouterVideo for the social videos (None: none);
+    admin: the owner's connection, for the public diary (None: no diary).
     Work that needs a missing piece fails with a message instead of
     pretending to have run."""
 
@@ -83,6 +84,9 @@ def handlers(db, http_factory=None, core=None, publisher=None, runner=None, imag
         with db.tenant(tenant) as s:
             d = s.execute(select(m.drafts.c.title, m.drafts.c.status, m.drafts.c.site_id)
                           .where(m.drafts.c.id == did)).first()
+            if notes and not args.get("compare"):
+                quality.record(s, tenant, d.site_id, "article_rewritten", f"proposal:{args['proposal_id']}", "director",
+                               {"title": d.title, "draft_id": did, "why": notes[:quality.TEXT]})
         if imager is not None and not args.get("compare"):  # the cover follows, as a job of its own
             with db.tenant(tenant) as s:
                 recipes = menus.children(s, did)  # a menu's new recipes have their own photograph
@@ -367,7 +371,8 @@ def handlers(db, http_factory=None, core=None, publisher=None, runner=None, imag
             res = pub.withdraw(db, tenant, args["publication_id"], args.get("by") or "director")
         else:
             step(N_("Aggiorno l'articolo sul sito"))
-            res = pub.update(db, tenant, args["publication_id"], args.get("by") or "director", args.get("draft_id"))
+            res = pub.update(db, tenant, args["publication_id"], args.get("by") or "director", args.get("draft_id"),
+                             reason=args.get("reason"))
         if res.get("status") == "failed":
             raise RuntimeError(res.get("error") or "change failed")
         with db.tenant(tenant) as s:
@@ -396,7 +401,12 @@ def handlers(db, http_factory=None, core=None, publisher=None, runner=None, imag
         if failed:
             raise RuntimeError("; ".join(failed))
 
-    return {"analysis": analysis, "discovery": discovery, "draft": draft, "publish": publish, "change": change, "tick": tick,
+    def public_diary(tenant: str, subject: str, args: dict) -> dict:
+        from . import diary
+
+        return diary.work(db, need(admin, "owner connection"), core_for(tenant), publisher, args)
+
+    return {"diary": public_diary, "analysis": analysis, "discovery": discovery, "draft": draft, "publish": publish, "change": change, "tick": tick,
             "proposals": propose, "titles": titles, "archive": archive,
             "collect": collect, "translate": translation, "image": image,
             "deliver": deliver, "auto": auto, "brief": brief, "evening": evening, "line": editorial_line,

@@ -39,7 +39,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from . import drafts, images, models as m
-from . import quotas, seo
+from . import quality, quotas, seo
 from .markdown import to_html
 
 # The site's editorial line (line.public) while one of its articles is being
@@ -663,11 +663,13 @@ class Publisher:
 
     # --- after publication: the director keeps the article in hand ----------------------
 
-    def update(self, db, tenant_id: str, pub_id: int, by: str, draft_id: int | None = None) -> dict:
+    def update(self, db, tenant_id: str, pub_id: int, by: str, draft_id: int | None = None,
+               reason: str | None = None) -> dict:
         """Replace the published article with the current text of its draft,
         or with `draft_id`, a newer approved version of the same article
         (written again): same destination, same address. A withdrawn
-        article goes back online."""
+        article goes back online. `reason`: why, in the director's words
+        (quality.UPDATE_REASONS); only an error counts as a correction."""
         with db.tenant(tenant_id) as s:
             pub = s.execute(select(m.publications).where(m.publications.c.id == pub_id)).first()
             if pub is None:
@@ -698,6 +700,7 @@ class Publisher:
                 draft_id=d.id, payload=payload, updated_at=datetime.now(UTC), updated_by=by,
                 withdrawn_at=None, withdrawn_by=None, error=None,
                 external_url=result.get("url") or pub.external_url))
+            quality.updated(s, tenant_id, d, reason, by)
         return {"status": "updated", "url": result.get("url") or pub.external_url}
 
     def withdraw(self, db, tenant_id: str, pub_id: int, by: str) -> dict:
@@ -725,6 +728,9 @@ class Publisher:
             with db.tenant(tenant_id) as s:
                 s.execute(update(m.publications).where(m.publications.c.id == x.id).values(
                     withdrawn_at=datetime.now(UTC), withdrawn_by=by, error=None))
+                article = s.execute(select(d).where(d.c.id == x.draft_id)).first()
+                if x.mode == "publish":
+                    quality.corrected(s, tenant_id, article, "withdrawn", by)
                 if x.external_url:  # no longer further reading for the next articles
                     s.execute(delete(m.site_posts).where(m.site_posts.c.url == x.external_url))
             done.append(x.id)
@@ -1046,6 +1052,55 @@ class Publisher:
         r.raise_for_status()
         return str(r.json().get("result", {}).get("message_id")), None
 
+    def _repository(self, target, secret):
+        """The site's repository and the branch it is deployed from."""
+        from . import sitegit
+
+        api = (target.config.get("api") or GITHUB_API).rstrip("/")
+        repo = target.config["repo"]
+        headers = {"Authorization": f"Bearer {_need(secret, target)}", "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "eullm-editor"}
+
+        def call(method: str, path: str, **kw) -> httpx.Response:
+            r = self.http.request(method, f"{api}{path}", headers={**headers, **kw.pop("headers", {})}, **kw)
+            _ensure_no_redirect(r, api, self.resolver)
+            return r
+
+        info = call("GET", f"/repos/{repo}")
+        if info.status_code == 404:
+            raise PublishError(f"repository {repo} not found, or the token cannot see it")
+        if info.status_code in (401, 403):
+            raise PublishError("GitHub refused the token (expired, or without write access to this repository)")
+        info.raise_for_status()
+        return sitegit.Repo(call, repo, sleep=self.sleep), target.config.get("branch") or info.json()["default_branch"]
+
+    def commit_file(self, target, secret, path: str, make, branch: str, title: str, note: str) -> str | None:
+        """One data file of the site changed (diary.py), with the same care
+        as an article: `make(old)` gives the new content. A pull request
+        merged once the site's checks pass, or straight on the branch with
+        ``verify: false``. None when there is nothing to change."""
+        gh, base = self._repository(target, secret)
+        head = gh.head(base)
+        old = gh.file(path, base)
+        new = make(old)
+        if new == old:
+            return None
+        sha = gh.commit(head, [(path, new)], title)
+        if target.config.get("verify") is False:
+            gh.point(base, sha)
+            return None
+        gh.point(branch, sha, create=True)
+        pr = gh.pull(branch, base, title, note)
+        minutes = float(target.config.get("wait_minutes") or 15)
+        state, link = gh.wait(sha, minutes)
+        if state in ("failure", "timeout"):
+            raise PublishError((f"the site's checks failed ({link or pr['html_url']})" if state == "failure" else
+                                f"the site's checks did not finish in {minutes:g} minutes")
+                               + f": the site did not change, pull request {pr['html_url']} is open")
+        gh.merge(pr["number"], title)
+        gh.drop(branch)
+        return pr["html_url"]
+
     def _github(self, target, pub, cms_url, secret, image=None, op: str = "publish", payload: dict | None = None,
                 more=()):
         """The article committed to the repository the site is deployed from
@@ -1068,25 +1123,8 @@ class Publisher:
         is the list of every article's address, this one first."""
         from . import delivery, sitegit
 
-        api = (target.config.get("api") or GITHUB_API).rstrip("/")
-        repo = target.config["repo"]
         cfg = target.config
-        headers = {"Authorization": f"Bearer {_need(secret, target)}", "Accept": "application/vnd.github+json",
-                   "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "eullm-editor"}
-
-        def call(method: str, path: str, **kw) -> httpx.Response:
-            r = self.http.request(method, f"{api}{path}", headers={**headers, **kw.pop("headers", {})}, **kw)
-            _ensure_no_redirect(r, api, self.resolver)
-            return r
-
-        info = call("GET", f"/repos/{repo}")
-        if info.status_code == 404:
-            raise PublishError(f"repository {repo} not found, or the token cannot see it")
-        if info.status_code in (401, 403):
-            raise PublishError("GitHub refused the token (expired, or without write access to this repository)")
-        info.raise_for_status()
-        base = cfg.get("branch") or info.json()["default_branch"]
-        gh = sitegit.Repo(call, repo, sleep=self.sleep)
+        gh, base = self._repository(target, secret)
         # Two articles sent together both add their line to llms.txt and the
         # sitemap: the second pull request conflicts once the first is merged
         # (Francesco 2026-11-11, "405 Pull Request has merge conflicts"). It

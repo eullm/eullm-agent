@@ -13,6 +13,11 @@ briefing) or, with none, to its directors. It is kept in
 the owner can switch it off there. A worker that was down on Monday
 still sends it until Wednesday; a mail server that refused it is tried
 again at every hourly round in those days.
+
+On the first of the month, the same way, the monthly report: the register
+of the newsroom's work (quality.py) for the month gone, against the month
+before when that one was counted whole, with Google's numbers. Same table
+(`period`), same recipients, same switch.
 """
 
 from __future__ import annotations
@@ -33,7 +38,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from . import i18n
 from . import models as m
 from .mailstamp import stamp
-from . import repo, rubrics, searchconsole
+from . import quality, repo, rubrics, searchconsole
 from .autopilot import settings_of
 from .i18n import t
 
@@ -41,6 +46,12 @@ log = logging.getLogger(__name__)
 
 WEEKDAY = 0  # Monday
 LAST_DAY = 2  # until Wednesday, for a worker that was down
+LAST_MONTH_DAY = 3  # and the monthly one until the third
+
+# What each report tells of the register, in this order.
+WEEK_METRICS = ("sources", "news", "discarded", "told", "sentences", "refused", "recovered", "corrections")
+MONTH_METRICS = ("published", "sources", "news", "copies", "documents_cited", "topics", "discarded", "told",
+                 "sentences", "refused", "recovered", "rewritten", "suggested", "corrections")
 
 TEMPLATES = Environment(
     loader=FileSystemLoader(Path(__file__).parent / "templates"),
@@ -65,6 +76,7 @@ class SiteWeek:
     search: dict | None = None
     search_problem: str | None = None
     rubrics: list[dict] = field(default_factory=list)
+    register: list[dict] = field(default_factory=list)  # quality.py: name, value, before
 
 
 @dataclass
@@ -78,6 +90,7 @@ class Week:
     drafts_month: int = 0
     max_drafts_month: int | None = None
     link: str = ""
+    month: bool = False
 
     @property
     def published(self) -> int:
@@ -87,6 +100,36 @@ class Week:
 def week_of(local: datetime) -> date:
     """The Monday of the week before the local day: the week the report tells."""
     return local.date() - timedelta(days=local.weekday() + 7)
+
+
+def month_of(local: datetime) -> date:
+    """The first of the month before the local day's."""
+    return (local.date().replace(day=1) - timedelta(days=1)).replace(day=1)
+
+
+def due_month(local: datetime, hour: int) -> bool:
+    """From the first of the month at the hour of the briefing to the third."""
+    return local.hour >= hour if local.day == 1 else local.day <= LAST_MONTH_DAY
+
+
+def register(db, tenant_id: str, w: Week, tz: ZoneInfo, metrics: tuple[str, ...]) -> None:
+    """The register's numbers of each site, with those of the period
+    before when it was counted whole."""
+    kind = "month" if w.month else "week"
+    first, last = quality.period("month", w.start - timedelta(days=1)) if w.month else (
+        w.start - timedelta(days=7), w.start - timedelta(days=1))
+    for site in w.sites:
+        with db.tenant(tenant_id) as s:
+            began = quality.since(s, site.id, tz)
+        if began is None or began > w.start:
+            continue  # a part of the period, told as the whole of it, would be false
+        now = quality.totals(db, tenant_id, site.id, w.start, w.end, tz)
+        old = quality.totals(db, tenant_id, site.id, first, last, tz) if began <= first else {}
+        site.register = [{"key": k, "name": quality.METRICS[k][0], "value": now[k]["value"],
+                          "before": old[k]["value"] if old else None,
+                          "reasons": [(quality.REASONS.get(r, r), n) for r, n in list(now[k]["reasons"].items())[:3]]
+                          if kind == "month" else []}
+                         for k in metrics if now[k]["value"] is not None]
 
 
 def due(local: datetime, hour: int) -> bool:
@@ -100,6 +143,8 @@ def collect(s, tenant_id: str, start: date, end: date, tz: ZoneInfo, language: s
     """The newsroom's week [start, end] (local days, end included)."""
     t0 = datetime.combine(start, time(0), tz).astimezone(UTC)
     t1 = datetime.combine(end + timedelta(days=1), time(0), tz).astimezone(UTC)
+    before = (start - timedelta(days=7), start - timedelta(days=1)) if (end - start).days < 7 else \
+        quality.period("month", start - timedelta(days=1))
     ten = s.execute(select(m.tenants)).first()
     p, pr, dr, pt, pub = m.editorial_profiles.c, m.proposals.c, m.drafts.c, m.publish_targets.c, m.publications.c
     sites = []
@@ -155,7 +200,7 @@ def collect(s, tenant_id: str, start: date, end: date, tz: ZoneInfo, language: s
             this = searchconsole.totals(s, site.id, start, end)
             if this["impressions"]:
                 w.search = {"this": this,
-                            "before": searchconsole.totals(s, site.id, start - timedelta(days=7), start - timedelta(days=1)),
+                            "before": searchconsole.totals(s, site.id, *before),
                             "pages": searchconsole.top(s, site.id, "page", start, end, 3),
                             "queries": searchconsole.top(s, site.id, "query", start, end, 5)}
         sites.append(w)
@@ -174,10 +219,13 @@ def render(w: Week) -> tuple[str, str, str]:
 
         def day(d: date) -> str:
             return f"{d.day} {months[d.month - 1]}"
-        subject = t("{name}: la settimana dal {start} al {end}", name=w.name, start=day(w.start), end=day(w.end))
+        subject = (t("{name}: il lavoro della redazione, {month} {year}", name=w.name,
+                     month=months[w.start.month - 1], year=w.start.year) if w.month else
+                   t("{name}: la settimana dal {start} al {end}", name=w.name, start=day(w.start), end=day(w.end)))
         ctx = {"w": w, "day": day, "subject": subject}
-        return (subject, TEMPLATES.get_template("weekly.txt.j2").render(**ctx),
-                TEMPLATES.get_template("weekly.html.j2").render(**ctx))
+        name = "monthly" if w.month else "weekly"
+        return (subject, TEMPLATES.get_template(f"{name}.txt.j2").render(**ctx),
+                TEMPLATES.get_template(f"{name}.html.j2").render(**ctx))
     finally:
         i18n._current.reset(token)
 
@@ -213,27 +261,34 @@ def _zone(name: str | None, default: str) -> ZoneInfo:
         return ZoneInfo(default)
 
 
-def build(db, tenant_id: str, start: date, settings, store: bool = True) -> tuple[int | None, Week, tuple[str, str, str]]:
-    """The report of the week starting on `start`; stored (once) unless `store` is false."""
+def build(db, tenant_id: str, start: date, settings, store: bool = True,
+          period: str = "week") -> tuple[int | None, Week, tuple[str, str, str]]:
+    """The report of the week (or month) starting on `start`; stored (once) unless `store` is false."""
     with db.tenant(tenant_id) as s:
         row = s.execute(select(m.tenants.c.timezone, m.tenants.c.language)).first()
         tz = _zone(row.timezone if row else None, settings.timezone)
         lang = (row.language if row else None) or "it"
         link = f"{settings.public_url}/" if getattr(settings, "public_url", "") else ""
-        w = collect(s, tenant_id, start, start + timedelta(days=6), tz, lang, link)
-        out = render(w)
-        if not store:
-            return None, w, out
-        rid = s.execute(select(m.weekly_reports.c.id).where(m.weekly_reports.c.week_start == start)).scalar()
+        month = period == "month"
+        end = quality.period("month", start)[1] if month else start + timedelta(days=6)
+        w = collect(s, tenant_id, start, end, tz, lang, link)
+        w.month = month
+    register(db, tenant_id, w, tz, MONTH_METRICS if month else WEEK_METRICS)
+    out = render(w)
+    if not store:
+        return None, w, out
+    this = (m.weekly_reports.c.week_start == start, m.weekly_reports.c.period == period)
+    with db.tenant(tenant_id) as s:
+        rid = s.execute(select(m.weekly_reports.c.id).where(*this)).scalar()
         if rid is None:
-            values = {"tenant_id": tenant_id, "week_start": start, "body_md": out[1], "body_html": out[2]}
+            values = {"tenant_id": tenant_id, "week_start": start, "period": period, "body_md": out[1], "body_html": out[2]}
             if db.sqlite:
                 rid = s.execute(m.weekly_reports.insert().values(**values).returning(m.weekly_reports.c.id)).scalar_one()
             else:
                 rid = s.execute(pg_insert(m.weekly_reports).values(**values).on_conflict_do_nothing()
                                 .returning(m.weekly_reports.c.id)).scalar()
                 if rid is None:
-                    rid = s.execute(select(m.weekly_reports.c.id).where(m.weekly_reports.c.week_start == start)).scalar()
+                    rid = s.execute(select(m.weekly_reports.c.id).where(*this)).scalar()
     return rid, w, out
 
 
@@ -261,6 +316,22 @@ def deliver(db, admin, tenant_id: str, report_id: int, settings, smtp_factory=sm
     return {"sent": len(to) if "sent_at" in values else 0, "error": values.get("send_error")}
 
 
+def _send_due(db, admin, tenant_id: str, period: str, start: date, settings, smtp_factory, tz) -> dict | None:
+    with db.tenant(tenant_id) as s:
+        sites = s.execute(select(m.sites.c.id)).scalars().all()
+        if not sites:
+            return None  # nothing to tell yet
+        # The month is told only when it was counted from its first day.
+        if period == "month" and not any((d := quality.since(s, i, tz)) is not None and d <= start for i in sites):
+            return None
+        old = s.execute(select(m.weekly_reports.c.id, m.weekly_reports.c.sent_at).where(
+            m.weekly_reports.c.week_start == start, m.weekly_reports.c.period == period)).first()
+    if old is not None and old.sent_at is not None:
+        return None
+    rid = old.id if old is not None else build(db, tenant_id, start, settings, period=period)[0]
+    return deliver(db, admin, tenant_id, rid, settings, smtp_factory)
+
+
 def run(db, admin, settings, now: datetime | None = None, smtp_factory=smtplib.SMTP) -> dict:
     """Run every hour by the worker: build and send the reports that are due."""
     now = now or datetime.now(UTC)
@@ -274,19 +345,12 @@ def run(db, admin, settings, now: datetime | None = None, smtp_factory=smtplib.S
             continue
         local = now.astimezone(_zone(r.timezone, settings.timezone))
         hour = r.briefing_hour if r.briefing_hour is not None else settings.briefing_hour
-        if not due(local, hour):
-            continue
-        start = week_of(local)
-        try:
-            with db.tenant(r.tenant_id) as s:
-                if not s.execute(select(m.sites.c.id).limit(1)).first():
-                    continue  # nothing to tell yet
-                old = s.execute(select(m.weekly_reports.c.id, m.weekly_reports.c.sent_at)
-                                .where(m.weekly_reports.c.week_start == start)).first()
-            if old is not None and old.sent_at is not None:
-                continue
-            rid = old.id if old is not None else build(db, r.tenant_id, start, settings)[0]
-            done[r.tenant_id] = deliver(db, admin, r.tenant_id, rid, settings, smtp_factory)
-        except Exception:  # one newsroom must not stop the others
-            log.exception("weekly report of %s failed", r.tenant_id)
+        for period, start in [("week", week_of(local))] * due(local, hour) + \
+                [("month", month_of(local))] * due_month(local, hour):
+            try:
+                res = _send_due(db, admin, r.tenant_id, period, start, settings, smtp_factory, local.tzinfo)
+                if res is not None:
+                    done[r.tenant_id if period == "week" else f"{r.tenant_id}:month"] = res
+            except Exception:  # one newsroom must not stop the others
+                log.exception("%sly report of %s failed", period, r.tenant_id)
     return done

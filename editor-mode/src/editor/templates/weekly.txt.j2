@@ -21,6 +21,7 @@
 {% endif %}
 {% if s.search_problem %}{{ _('Search Console') }}: {{ _(s.search_problem) }}
 {% endif %}
+{% include "_register_mail.txt.j2" %}
 {% if s.waiting.proposals or s.waiting.drafts or s.waiting.publications or s.waiting.profile %}
 {{ _('Ti aspettano') }}:{% if s.waiting.profile %} {{ _('un profilo da approvare') }};{% endif %}{% if s.waiting.proposals %} {{ _('{n} proposte', n=s.waiting.proposals) }};{% endif %}{% if s.waiting.drafts %} {{ _('{n} bozze da rileggere', n=s.waiting.drafts) }};{% endif %}{% if s.waiting.publications %} {{ _('{n} pubblicazioni da approvare', n=s.waiting.publications) }};{% endif %}
 

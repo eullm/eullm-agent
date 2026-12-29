@@ -1,0 +1,18 @@
+{{ subject }}
+
+{{ _('Che cosa ha letto, scelto, controllato e corretto la redazione in un mese. Ogni numero conta fatti registrati, ciascuno una volta sola.') }}
+
+{% for s in w.sites %}
+== {{ s.name }} ({{ s.domain }}) ==
+
+{% include "_register_mail.txt.j2" %}
+{% if not s.register %}{{ _('Il registro di questo sito non copre ancora un mese intero.') }}
+
+{% endif %}
+{% if s.search %}
+{{ _('Da Google') }}: {{ _('{n} clic', n=s.search.this.clicks) }} ({{ _('prima {n}', n=s.search.before.clicks) }}) · {{ _('{n} impressioni', n=s.search.this.impressions) }}
+
+{% endif %}
+{% endfor %}
+{% if w.link %}{{ _('Apri il registro') }}: {{ w.link }}quality?by=month&d={{ w.start.isoformat() }}
+{% endif %}

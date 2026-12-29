@@ -197,6 +197,9 @@ def score_site(db, tenant_id: str, site_id: int, now: datetime | None = None, da
         from .searchconsole import demand, match
         queries = demand(s, site_id, now.date())
         f = m.sources.alias("f")
+        from . import quality
+        from .proposals import MIN_OPPORTUNITY
+
         out = []
         for t in topics:
             members = s.execute(
@@ -234,6 +237,9 @@ def score_site(db, tenant_id: str, site_id: int, now: datetime | None = None, da
                 tenant_id=tenant_id, topic_id=t.id, site_id=site_id, profile_id=prof.id,
                 formula_version=o.version, score=o.score,
                 components={**o.components, "matched_subtopic": o.matched_subtopic}, missing=o.missing))
+            if o.score >= MIN_OPPORTUNITY:
+                quality.record(s, tenant_id, site_id, "topic", f"topic:{t.id}", None,
+                               {"title": t.label, "score": round(o.score)}, now)
             out.append(o)
     return sorted(out, key=lambda o: -o.score)
 

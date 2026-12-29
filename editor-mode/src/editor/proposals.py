@@ -17,7 +17,7 @@ from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from . import models as m
-from . import quotas, repo, usage
+from . import quality, quotas, repo, usage
 from .core_client import CoreClient, CoreError
 from .opportunity import Opportunity
 
@@ -398,12 +398,17 @@ def decide(db, tenant_id: str, proposal_id: int, accept: bool, by: str, note: st
     rejection may say why (REASONS)."""
     verdict = "up" if accept else reason if reason in REASONS else "down"
     with db.tenant(tenant_id) as s:
-        row = s.execute(select(m.proposals.c.site_id, m.proposals.c.status).where(m.proposals.c.id == proposal_id)).first()
+        row = s.execute(select(m.proposals.c.site_id, m.proposals.c.status, m.proposals.c.title)
+                        .where(m.proposals.c.id == proposal_id)).first()
         if row is None or row.status != "proposed":
             return False
         s.execute(update(m.proposals).where(m.proposals.c.id == proposal_id).values(
             status="accepted" if accept else "rejected", decided_by=by))
         record_feedback(s, tenant_id, "proposal", proposal_id, verdict, by, note, row.site_id)
+        if not accept:
+            quality.record(s, tenant_id, row.site_id, "proposal_discarded", f"proposal:{proposal_id}",
+                           verdict if verdict in REASONS else "person",
+                           {"title": row.title, "proposal_id": proposal_id, "by": by, "why": note})
         if verdict == "unreliable_source":
             _distrust_sources(s, proposal_id, row.site_id)
     return True
@@ -434,7 +439,7 @@ def drop_source(db, tenant_id: str, proposal_id: int, item_id: int, by: str) -> 
     the proposal was discarded; None when the item is not one it cites."""
     si, src = m.source_items.c, m.sources.c
     with db.tenant(tenant_id) as s:
-        prop = s.execute(select(m.proposals.c.site_id, m.proposals.c.status).where(
+        prop = s.execute(select(m.proposals.c.site_id, m.proposals.c.status, m.proposals.c.title).where(
             m.proposals.c.id == proposal_id)).first()
         row = s.execute(select(src.id, src.kind, src.name, src.url, src.config, src.site_id, src.shared)
                         .join(m.source_items, si.source_id == src.id)
@@ -461,6 +466,9 @@ def drop_source(db, tenant_id: str, proposal_id: int, item_id: int, by: str) -> 
             s.execute(update(m.proposals).where(m.proposals.c.id == proposal_id).values(
                 status="rejected", decided_by=by))
             record_feedback(s, tenant_id, "proposal", proposal_id, "unreliable_source", by, None, prop.site_id)
+            quality.record(s, tenant_id, prop.site_id, "proposal_discarded", f"proposal:{proposal_id}",
+                           "unreliable_source", {"title": prop.title, "proposal_id": proposal_id, "by": by,
+                                                 "why": row.name})
     return {"name": row.name, "withdrawn": withdrawn}
 
 

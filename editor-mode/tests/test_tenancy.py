@@ -64,6 +64,14 @@ def populate(db, tenant, monkeypatch):
                        "VALUES (:t, :d, 'tok-x', 'p', 'flux', 'image/jpeg', :c)"), {"t": tenant, "d": did, "c": b"jpg"})
         s.execute(text("INSERT INTO editor.videos (tenant_id, site_id, draft_id, title, scene) "  # a social video idea
                        "VALUES (:t, :s, :d, 'idea', 'scene')"), {"t": tenant, "s": site_id, "d": did})
+    from datetime import date
+
+    from editor import quality  # the register, and an update suggested for the article
+    with db.tenant(tenant) as s:
+        quality.store(s, tenant, site_id, date(2026, 10, 20), {"published": (1, None)})
+        s.execute(text("INSERT INTO editor.update_suggestions (tenant_id, site_id, draft_id, proposal_id, items, fact, status) "
+                       "SELECT :t, :s, id, proposal_id, '[]', 'x', 'open' FROM editor.drafts WHERE id = :d"),
+                  {"t": tenant, "s": site_id, "d": did})
     from editor import delivery  # the site's feed
     delivery.feed_token(db, tenant, site_id)
     with db.tenant(tenant) as s:  # Search Console numbers and a weekly report

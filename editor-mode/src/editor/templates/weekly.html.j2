@@ -30,6 +30,7 @@
   {% if s.search.queries %}<p style="margin:0 0 14px;font-size:14px"><span style="color:#56625c">{{ _('Le ricerche che portano più visite') }}:</span> {% for q in s.search.queries %}{{ q.key }} ({{ q.clicks }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
   {% endif %}
   {% if s.search_problem %}<p style="margin:0 0 14px;font-size:14px;color:#8a5a00">Search Console: {{ _(s.search_problem) }}</p>{% endif %}
+  {% include "_register_mail.html.j2" %}
   {% if s.waiting.proposals or s.waiting.drafts or s.waiting.publications or s.waiting.profile %}
   <p style="margin:0 0 6px;font-weight:600">{{ _('Ti aspettano') }}</p>
   <ul style="margin:0 0 14px;padding-left:20px">
@@ -49,5 +50,5 @@
   {% if w.max_drafts_month %}<p style="margin:0 0 14px;color:#56625c">{{ _('Articoli del mese: {used} su {max} del piano.', used=w.drafts_month, max=w.max_drafts_month) }}</p>{% endif %}
   {% if w.link %}<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#1f6f63;border-radius:8px"><a href="{{ w.link }}" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none">{{ _('Apri la redazione') }}</a></td></tr></table>{% endif %}
 </td></tr>
-<tr><td style="padding:16px 32px 24px;border-top:1px solid #eef1ef;font-size:12px;color:#7a8580">{{ _('Il rapporto arriva ogni lunedì; si spegne in Impostazioni › Preferenze.') }}<br>Redazia &middot; <a href="https://redazia.com" style="color:#7a8580">redazia.com</a> &middot; I3K Technologies Srl &middot; Via Enrico Cosenz 54, 20158 Milano</td></tr>
+<tr><td style="padding:16px 32px 24px;border-top:1px solid #eef1ef;font-size:12px;color:#7a8580">{{ _('Il rapporto arriva ogni lunedì e il primo del mese; si spegne in Impostazioni › Preferenze.') }}<br>Redazia &middot; <a href="https://redazia.com" style="color:#7a8580">redazia.com</a> &middot; I3K Technologies Srl &middot; Via Enrico Cosenz 54, 20158 Milano</td></tr>
 </table></td></tr></table></body></html>

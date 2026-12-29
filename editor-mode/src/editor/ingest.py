@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from . import models as m
-from . import repo
+from . import quality, repo
 from .collectors import COLLECTORS, Item, SourceSpec
 from .core_fetch import CoreTrouble
 from .db import Database
@@ -162,6 +162,8 @@ def collect_archive(db: Database, archive: str, client: httpx.Client, only: set[
         log.warning("%d of %d sources failed in one round: not counted against them", len(failed), len(sources))
     report.outage = outage
     with db.tenant(tenant_id) as s:
+        lost = {i for i, _, _ in failed}
+        quality.rounds(s, tenant_id, [r.source_id for r in report.sources if r.source_id not in lost])
         for source_id, error, counted in failed:
             repo.mark_source(s, source_id, error=error, counted=counted and not outage)
     return report

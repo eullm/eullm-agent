@@ -10,7 +10,7 @@ from editor.ui import safe_path
 from test_publishing import approved_draft, public_resolver
 
 PAGES = ["/", "/activity", "/index", "/site", "/site?edit=1", "/sources", "/sources?status=all", "/trends", "/drafts",
-         "/publications", "/feedback", "/feedback?show=all", "/plan", "/settings", "/guide", "/start"]
+         "/publications", "/quality", "/quality?by=month&open=published", "/feedback", "/feedback?show=all", "/plan", "/settings", "/guide", "/start"]
 
 
 def logged_in(db, tenant, role):

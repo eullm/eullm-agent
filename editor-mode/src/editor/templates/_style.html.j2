@@ -80,6 +80,8 @@ tr.faded td { opacity: 0.55; }
 .item .what { flex: 1 1 260px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .item .what strong { font-weight: 600; }
 .item .what span { font-size: 14px; color: var(--muted); }
+.item .count { flex: 0 0 84px; text-align: right; font: 500 24px/1.2 var(--mono); }
+@media (max-width: 600px) { .item:has(> .count) { gap: 4px; } .item .count { flex-basis: 100%; text-align: left; } }
 .prop { margin: 4px 0 0; display: grid; gap: 2px; font-size: 14px; }
 .prop dt { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin-top: 6px; }
 .prop dd { margin: 0; overflow-wrap: anywhere; }

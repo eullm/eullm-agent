@@ -72,4 +72,4 @@ def handlers():
     st = settings()
     return work.handlers(database(), http, core(), Publisher(public_url=st.public_url), runner(),
                          images.from_settings(st), delivery.smtp_sender(st), st.public_url,
-                         videomaker=videos.from_settings(st))
+                         videomaker=videos.from_settings(st), admin=admin_database())
