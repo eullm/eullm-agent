@@ -1,0 +1,85 @@
+{% extends "base.html.j2" %}
+{% block title %}{{ _('Lavoro della redazione') }}{% endblock %}
+{% macro at(metric=None, kind=by, day=start) %}/quality?by={{ kind }}&amp;d={{ day.isoformat() }}{% if metric %}&amp;open={{ metric }}#m-{{ metric }}{% endif %}{% endmacro %}
+{% block main %}
+<header class="head">
+  <div>
+    <span class="kicker">{{ _('Lavoro della redazione') }}{% if site %} · {{ site.domain }}{% endif %}</span>
+    <h1>{{ _('Che cosa ha fatto la redazione') }}</h1>
+    <p class="lead">{{ _('Quanto ha letto, che cosa ha scartato e perché, che cosa hanno cambiato i controlli, che cosa è stato corretto dopo l\'uscita. Ogni numero conta fatti registrati, ciascuno una volta sola: premi un numero per vederli.') }}</p>
+  </div>
+  <a class="btn" href="/">{{ _('Torna al Desk') }}</a>
+</header>
+{% include "_help.html.j2" %}
+
+{% if site %}
+<div class="row" style="justify-content: space-between;">
+  <div class="tabs" role="group" aria-label="{{ _('Periodo') }}">
+    {% for key, label in [('day', _('Giorno')), ('week', _('Settimana')), ('month', _('Mese'))] %}<a href="{{ at(kind=key, day=pick) }}" {% if key == by %}class="on" aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+  </div>
+  <div class="row">
+    <a class="btn sm" href="{{ at(day=before) }}">‹ {{ _('Prima') }}</a>
+    <strong>{{ when(start, 'day') }}{% if end != start %} – {{ when(end, 'day') }}{% endif %} {{ end.year }}</strong>
+    {% if after %}<a class="btn sm" href="{{ at(day=after) }}">{{ _('Dopo') }} ›</a>{% endif %}
+  </div>
+</div>
+
+{% if suggestions %}
+<section class="card" aria-labelledby="h-news">
+  <div class="card-head"><h2 id="h-news">{{ _('Articoli online da aggiornare') }}</h2></div>
+  <p class="hint" style="padding: 12px 20px 0;">{{ _('È arrivato un fatto nuovo su un articolo già pubblicato. «Aggiorna l\'articolo» ne scrive una nuova versione che poi rileggi e approvi: online non cambia niente da solo.') }}</p>
+  {% for x in suggestions %}
+  <div class="item" id="u-{{ x.id }}">
+    <div class="what"><strong><a href="/drafts/{{ x.draft_id }}">{{ x.title }}</a></strong><span>{{ x.fact }}</span>
+      {% for n in x.news %}<span class="hint"><a href="{{ n.url }}" target="_blank" rel="noopener noreferrer">{{ n.title }}</a> · {{ n.source }}</span>{% endfor %}</div>
+    {% if x.status == 'writing' %}<span class="hint"><span class="spin" aria-hidden="true"></span> {{ _('Nuova versione in scrittura o da rileggere in Bozze.') }}</span>
+    {% elif caller.can('editor') %}
+    <div class="row">
+      <form class="inline" method="post" action="/ui/suggestions/{{ x.id }}"><input type="hidden" name="act" value="write"><button class="btn sm pri" type="submit">{{ _("Aggiorna l'articolo") }}</button></form>
+      <form class="inline" method="post" action="/ui/suggestions/{{ x.id }}"><input type="hidden" name="act" value="dismiss"><button class="btn sm" type="submit">{{ _('Non serve') }}</button></form>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if began and began > start %}<p class="note">{{ _('Il registro di questo sito è iniziato il {d}: prima di allora si conoscono solo notizie raccolte, copie e articoli pubblicati.', d=when(began, 'day')) }}</p>{% endif %}
+
+{% for title, names in groups %}
+<section class="card" aria-labelledby="h-g{{ loop.index }}">
+  <div class="card-head"><h2 id="h-g{{ loop.index }}">{{ _(title) }}</h2></div>
+  {% for name in names %}
+  {% set x = numbers[name] %}{% set text = metrics[name] %}
+  <div class="item" id="m-{{ name }}" style="align-items: flex-start;">
+    <div class="count">{% if x.value is none %}<span class="hint" title="{{ _('Non ancora contato in questo periodo') }}">–</span>{% elif name in opens and x.value %}<a href="{{ at(name if open != name else None) }}" aria-expanded="{{ 'true' if open == name else 'false' }}" title="{{ _('Vedi i fatti contati') }}">{{ x.value }}</a>{% else %}{{ x.value }}{% endif %}</div>
+    <div class="what">
+      <strong>{{ _(text[0]) }}</strong>
+      <span>{{ _(text[1]) }}</span>
+      <span style="font-size: 12px;">{{ _('Non conta:') }} {{ _(text[2]) }}</span>
+      {% if x.reasons %}<div class="row" style="gap: 6px; margin-top: 4px;">{% for r, n in x.reasons.items() %}<span class="chip">{{ _(reasons.get(r, r)) }} · {{ n }}</span>{% endfor %}</div>{% endif %}
+      {% if name == 'sentences' %}<span style="font-size: 12px;">{{ _('Una frase tolta è una frase che il controllo non ha potuto confermare: può essere sbagliata, oppure vera ma non scritta nelle fonti lette. Non è il conto degli errori evitati.') }}</span>{% endif %}
+      {% if open == name %}
+      <div style="border-top: 1px solid var(--line-2); margin-top: 8px;">
+        {% for f in facts %}
+        <div style="padding: 10px 0; border-bottom: 1px solid var(--line-2);">
+          {% if f.draft_id %}<a href="/drafts/{{ f.draft_id }}">{{ f.title }}</a>{% elif f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">{{ f.title or f.url }}</a>{% else %}<b style="font-weight: 500;">{{ f.title or '–' }}</b>{% endif %}
+          <span class="hint">· {{ when(f.at) }}{% if f.reason %} · {{ _(reasons.get(f.reason, f.reason)) }}{% endif %}</span>
+          {% if f.before %}<p style="font-size: 14px; margin-top: 4px;"><s style="color: var(--muted);">{{ f.before }}</s>{% if f.after %}<br>{{ f.after }}{% endif %}</p>{% endif %}
+          {% if f.why %}<p class="hint" style="margin-top: 4px;">{{ f.why }}</p>{% endif %}
+        </div>
+        {% else %}
+        <p class="hint" style="padding: 10px 0;">{{ _('Il dettaglio dei fatti si conserva per 180 giorni: di questo periodo resta il numero.') }}</p>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endfor %}
+<p class="hint">{{ _('I giorni passati sono chiusi una volta per notte e non cambiano più; oggi si aggiorna mentre la redazione lavora. Nessun punteggio di affidabilità: qui ci sono solo conteggi.') }}</p>
+{% else %}
+<section class="card pad"><p>{{ _('Aggiungi prima un sito.') }}</p></section>
+{% endif %}
+{% endblock %}

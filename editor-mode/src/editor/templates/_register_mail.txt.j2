@@ -1,0 +1,9 @@
+{% if s.register %}
+{{ _('Il lavoro della redazione') }}:
+{% for x in s.register %}
+- {{ _(x.name) }}: {{ x.value }}{% if x.before is not none %} ({{ _('prima {n}', n=x.before) }}){% endif %}
+
+{% endfor %}
+{{ _('Una frase tolta è una frase che il controllo non ha potuto confermare, non un errore evitato.') }}
+
+{% endif %}

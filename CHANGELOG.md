@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.42.0
+
+### Added
+
+- **Lavoro della redazione** (`/quality`): il registro di ogni sito, per giorno,
+  settimana e mese. Quanto ha letto, che cosa ha scelto e scartato con il motivo,
+  che cosa hanno cambiato i controlli, che cosa è stato corretto dopo l'uscita.
+  - Ogni numero dice che cosa conta e che cosa no, e si apre sui fatti da cui
+    viene. Un tentativo ripetuto o una riscrittura non contano due volte.
+  - Una frase tolta è una frase che il controllo non ha potuto confermare, non
+    un errore evitato. Nessun punteggio di affidabilità.
+  - I giorni finiti si chiudono di notte. Il dettaglio dei fatti resta 180
+    giorni, i totali restano. Tutto separato per redazione.
+  - Il registro parte dall'aggiornamento: prima si conoscono solo notizie
+    raccolte, copie e articoli pubblicati.
+- **Resoconti**: i numeri del registro nel rapporto del lunedì e un rapporto del
+  mese nei primi giorni di quello dopo, dal primo mese contato per intero.
+- **Articoli online da aggiornare**: quando arriva un fatto nuovo su un articolo
+  già pubblicato, la redazione lo propone e scrive la nuova versione solo se la
+  chiedi. Online non cambia niente da solo. Al massimo tre domande al modello
+  al giorno per sito, nel passo di consumo "refresh".
+- **Diario pubblico** (`/admin/diary`): dopo ogni versione che cambia il lavoro
+  sugli articoli, Redazia prepara la bozza di una voce in italiano e in inglese
+  dal changelog. L'amministratore la rilegge, la corregge e la approva: senza il
+  suo sì non esce niente. Va scelto prima il sito del diario.
+
+### Changed
+
+- **Aggiornare un articolo online chiede il motivo**: errore corretto, fatti
+  nuovi o forma. Solo il primo conta come rettifica. "Ho corretto fuori da
+  Redazia" registra le correzioni fatte direttamente nel sito.
+
 ## 0.41.2
 
 ### Changed

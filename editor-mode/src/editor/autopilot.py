@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import Text, and_, case, cast, exists, func, literal, or_, select, update
 
-from . import credits, drafts, models as m, proposals, publishing, quotas, translate as tr, usage
+from . import credits, drafts, models as m, proposals, publishing, quality, quotas, translate as tr, usage
 from .core_client import CoreClient, CoreError
 from .evergreen import is_evergreen
 from .i18n import N_, t
@@ -32,7 +32,7 @@ from .text import tokens
 
 log = logging.getLogger(__name__)
 
-AUTO = "redazione automatica"  # who decides, on proposals, drafts and publications
+AUTO = drafts.AUTO_NEWSROOM  # who decides, on proposals, drafts and publications
 LANGS = ("it", "en", "de", "fr", "es")
 
 DEFAULTS = {"enabled": False, "brief": "", "sections": [], "directives": "", "avoid": [], "per_day": 6,
@@ -727,6 +727,7 @@ def choose(s, site_id: int, cfg: dict, now: datetime, n: int, minimum: float | N
                       .values(status="rejected", decided_by=AUTO))
             proposals.record_feedback(s, r.tenant_id, "proposal", r.id, "down", AUTO, t(
                 "argomento da evitare: {word}", _language_in(s, r.tenant_id, site_id), word=word), site_id)
+            _discarded(s, r, "avoided", word)
             continue
         if off_sections(cfg, r.basis):
             if not dry:
@@ -734,6 +735,7 @@ def choose(s, site_id: int, cfg: dict, now: datetime, n: int, minimum: float | N
                           .values(status="rejected", decided_by=AUTO))
                 proposals.record_feedback(s, r.tenant_id, "proposal", r.id, "down", AUTO, t(
                     "fuori dalle rubriche del sito", _language_in(s, r.tenant_id, site_id)), site_id)
+                _discarded(s, r, "off_sections")
             continue
         if full(r):
             continue
@@ -741,6 +743,8 @@ def choose(s, site_id: int, cfg: dict, now: datetime, n: int, minimum: float | N
         items = set(s.execute(select(m.proposal_citations.c.item_id).where(
             m.proposal_citations.c.proposal_id == r.id)).scalars())
         if overlaps(terms, items, seen, title):
+            if not dry:  # counted when the proposal closes (lapse): it may still go on until then
+                quality.record(s, r.tenant_id, site_id, WAITING, f"proposal:{r.id}")
             continue
         if source_count(s, r.id, cfg["min_sources"]) >= cfg["min_sources"]:
             take(r)
@@ -760,16 +764,32 @@ def choose(s, site_id: int, cfg: dict, now: datetime, n: int, minimum: float | N
     return out
 
 
+WAITING = "story_waiting"  # a proposal left aside because the site already told its story
+
+
+def _discarded(s, r, reason: str, why: str | None = None) -> None:
+    quality.record(s, r.tenant_id, r.site_id, "proposal_discarded", f"proposal:{r.id}", reason,
+                   {"title": r.title, "proposal_id": r.id, "why": why})
+
+
 def lapse(db, tenant_id: str, site_id: int, now: datetime) -> int:
     """The proposals the newsroom did not use: past the day and a half it
     chooses from they are closed, so nobody has to decide them one by one
     (Francesco: if it is automatic, it decides)."""
     pr = m.proposals.c
     with db.tenant(tenant_id) as s:
-        res = s.execute(update(m.proposals).where(
+        rows = s.execute(update(m.proposals).where(
             pr.site_id == site_id, pr.status == "proposed", pr.created_at < now - timedelta(hours=36))
-            .values(status="rejected", decided_by=AUTO))
-    return res.rowcount or 0
+            .values(status="rejected", decided_by=AUTO).returning(pr.id, pr.title)).all()
+        e = m.quality_events.c
+        waiting = set(s.execute(select(e.key).where(e.site_id == site_id, e.kind == WAITING)).scalars()) if rows else set()
+        for r in rows:
+            if f"proposal:{r.id}" in waiting:
+                quality.told(s, tenant_id, site_id, r.id, r.title)
+            else:
+                quality.record(s, tenant_id, site_id, "proposal_lapsed", f"proposal:{r.id}", None,
+                               {"title": r.title, "proposal_id": r.id})
+    return len(rows)
 
 
 # Breaking news a day at most, beyond the day's articles: each is one fewer tomorrow.
@@ -1069,6 +1089,9 @@ def cut(db, tenant_id: str, d, drop: set[int], most: int = CUT_MAX, opening: int
     if not drop and not heads:
         return False
     drafts.edit_text(db, tenant_id, d.id, d.title, d.subtitle or "", drafts.as_text(keep))
+    with db.tenant(tenant_id) as s:
+        quality.sentences(s, tenant_id, d, [(c["text"], None, quality.flag_reason(d.flags, c["ordinal"]))
+                                            for c in claims if c["ordinal"] in drop])
     return True
 
 
@@ -1199,6 +1222,8 @@ def correct(db, tenant_id: str, d, problems: list[str], core: CoreClient) -> boo
                          fixed["text"])
     except (ValueError, LookupError):
         return False
+    with db.tenant(tenant_id) as s:
+        quality.sentences(s, tenant_id, d, quality.rewording(old, [c.text for c in new], "editor"))
     return True
 
 
@@ -1384,11 +1409,21 @@ def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, transla
         return _stop(db, tenant_id, d, [t("la redazione automatica è spenta", lang)], out, discard=False)
     with db.tenant(tenant_id) as s:
         twin = None if evening else told_already(s, d)
+
+    def refuse(reason: str, why: list[str], already: str | None = None) -> None:
+        """In the register: the article had a version turned down, and why."""
+        with db.tenant(tenant_id) as s:
+            quality.refused(s, tenant_id, d, reason, "; ".join(why))
+            if already and d.proposal_id:
+                quality.told(s, tenant_id, d.site_id, d.proposal_id, d.title, already, draft_id)
+
     if twin:  # nothing to fix: the site already has this story
+        refuse("story_told", [twin], twin)
         return _stop(db, tenant_id, d, [t("la stessa notizia è già uscita: «{title}»", lang, title=twin)], out,
                      discard=cfg["on_problem"] == "fix")
     word = avoided(f"{d.title}\n{d.body_md}", cfg["avoid"])
     if word:  # nothing to fix: the subject itself is out
+        refuse("avoided", [word])
         return _stop(db, tenant_id, d, [t("argomento da evitare: {word}", lang, word=word)], out,
                      discard=cfg["on_problem"] == "fix")
     if cfg["on_problem"] == "fix":
@@ -1399,12 +1434,14 @@ def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, transla
             step(N_("Tolte le frasi che non superano i controlli"))
             d, cited = load()
             out["cut"] = len(flagged)
-    fixable = []
+    fixable, failed = [], "editor"
     if d.status == "needs_review":
+        failed = "checks"
         fixable.append(t("alcune frasi non superano i controlli sulle fonti: {detail}", lang, detail="; ".join(
             t("frase {n}: {problems}", lang, n=f.get("claim"), problems=", ".join(drafts.flag_text(x, lang) for x in f.get("problems") or []))
             for f in (d.flags or [])))[:1500])
     if cited < need:
+        failed = "checks" if fixable else "few_sources"
         fixable.append(t("fonti diverse citate: {n}, ne servono almeno {min}", lang, n=cited, min=need))
     if not fixable:
         step(N_("Il caporedattore AI rilegge l'articolo"))
@@ -1415,10 +1452,12 @@ def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, transla
             return _stop(db, tenant_id, d, [t("il caporedattore AI non ha risposto: {error}", lang, error=e)], out,
                          discard=False)
         if verdict.get("repeats") and not evening:  # nothing to fix: the site already told it
+            refuse("story_told", [verdict["repeats"]], verdict["repeats"])
             return _stop(db, tenant_id, d, [t("la stessa notizia è già uscita: «{title}»", lang,
                                               title=verdict["repeats"])], out, discard=cfg["on_problem"] == "fix")
         if verdict.get("outside") and not evening and sections_of(cfg):
             # Nothing to fix: the story is not the site's. Discarded before the cover is paid.
+            refuse("off_sections", verdict["problems"][:1])
             return _stop(db, tenant_id, d, [t("fuori dalle rubriche del sito", lang)] + verdict["problems"][:1], out,
                          discard=cfg["on_problem"] == "fix")
         if not verdict["publish"]:
@@ -1462,6 +1501,7 @@ def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, transla
                 fresh = s.execute(select(m.drafts).where(m.drafts.c.id == draft_id)).first()
             proofread(db, tenant_id, fresh, verdict["fixes"])
     if fixable:
+        refuse(failed, fixable)
         if cfg["on_problem"] != "fix":
             return _stop(db, tenant_id, d, fixable, out, discard=False)
         if not corrected and cited >= need:  # a missing outlet is not corrected: it is written again
@@ -1491,6 +1531,9 @@ def finish(db, tenant_id: str, draft_id: int, core: CoreClient, publish, transla
             again = rewrite(draft_id, "; ".join(fixable)[:3000])
         except (CoreError, ValueError, quotas.QuotaExceeded) as e:
             return {**out, "discarded": fixable + [t("non riscritto: {error}", lang, error=e)]}
+        with db.tenant(tenant_id) as s:
+            quality.record(s, tenant_id, d.site_id, "article_rewritten", f"proposal:{d.proposal_id}", "newsroom",
+                           {"title": d.title, "draft_id": again, "why": "; ".join(fixable)[:quality.TEXT]})
         res = finish(db, tenant_id, again, core, publish, translate, rewrite, cover, rounds + 1,
                      cover_later=cover_later)
         return {**res, "rewritten_from": draft_id}
@@ -1542,6 +1585,8 @@ def too_thin(db, tenant_id: str, proposal_id: int, words: int) -> dict:
         why = t("della notizia si sono lette solo {n} parole: troppo poche per scriverne un articolo senza inventare",
                 _language_in(s, tenant_id, p.site_id), n=words)
         proposals.record_feedback(s, tenant_id, "proposal", proposal_id, "down", AUTO, why, p.site_id)
+        quality.record(s, tenant_id, p.site_id, "proposal_discarded", f"proposal:{proposal_id}", "too_thin",
+                       {"title": p.title, "proposal_id": proposal_id, "why": why})
     return {"title": p.title, "site_id": p.site_id, "proposal_id": proposal_id, "skipped": [why]}
 
 
@@ -1636,9 +1681,13 @@ def worth_writing(db, tenant_id: str, proposal_id: int, core: CoreClient) -> dic
             status="rejected", decided_by=AUTO, basis={**(p.basis or {}), "precheck_on": day,
                                                          "precheck": verdict["rule"]}))
         proposals.record_feedback(s, tenant_id, "proposal", proposal_id, "down", AUTO, why, p.site_id)
+        if verdict["rule"] == "a":
+            quality.told(s, tenant_id, p.site_id, proposal_id, p.title, told[verdict["repeats"].lower()])
+        else:
+            quality.record(s, tenant_id, p.site_id, "proposal_discarded", f"proposal:{proposal_id}",
+                           "opinion" if verdict["rule"] == "b" else "bundle",
+                           {"title": p.title, "proposal_id": proposal_id, "why": why})
     return {"title": p.title, "site_id": p.site_id, "proposal_id": proposal_id, "skipped": [why]}
-
-
 
 
 def recent_titles(db, tenant_id: str, d) -> list[str]:

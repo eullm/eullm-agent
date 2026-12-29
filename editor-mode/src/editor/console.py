@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 
-from . import accounts, appsettings, backups, billing, commerce, credits, installs, newsrooms, repo, spikes, trials, updates, usage, videos
+from . import accounts, appsettings, backups, billing, commerce, credits, diary, installs, newsrooms, queue, repo, spikes, trials, updates, usage, videos
 from . import models as m
 from .auth import ROLES
 from .i18n import t
@@ -372,6 +372,7 @@ def register(app, ctx) -> None:
             "refusals": refusals(), "trial_kinds": trials.LABELS,
             "updates": updates.state(updates.folder(ctx.updates_dir), INSTALLED), "installs": installs.summary(admin),
             "spikes": spikes.spikes(admin), "guard": guard(),
+            "diary": diary.page(db, admin) if view == "diario" else None,
             "backups": backups.state(updates.folder(ctx.updates_dir)) if view == "backup" else None,
             "app_settings": appsettings.view(admin) if view == "impostazioni" else None,
             "notice_error": notice_error, "new": None, "form": {}, "reopen": None, "q": "", **extra, **data},
@@ -425,7 +426,7 @@ def register(app, ctx) -> None:
                 "aggiornamenti": "/admin/updates", "backup": "/admin/backups", "operatori": "/admin/operators",
                 "nuovo-amministratore": "/admin/operators", "api": "/admin/keys", "nuova-chiave": "/admin/keys",
                 "pagamenti": "/admin/payments", "nuova": "/admin/new",
-                "impostazioni": "/admin/settings"}.get(at, "/admin")
+                "impostazioni": "/admin/settings", "diario": "/admin/diary"}.get(at, "/admin")
 
     def need_console(request: Request):
         s = console_user(request)
@@ -547,7 +548,7 @@ def register(app, ctx) -> None:
     # stays short however many there are, the rest opens when needed.
     for path, view in (("new", "nuova"), ("customers", "clienti"), ("resellers", "rivenditori"),
                        ("plans", "piani"), ("operators", "operatori"), ("keys", "api"),
-                       ("updates", "aggiornamenti"), ("backups", "backup"), ("settings", "impostazioni")):
+                       ("updates", "aggiornamenti"), ("backups", "backup"), ("settings", "impostazioni"), ("diary", "diario")):
         app.get(f"/admin/{path}", response_class=HTMLResponse)(section(view))
 
     @app.get("/admin/customers/new", response_class=HTMLResponse)
@@ -681,6 +682,57 @@ def register(app, ctx) -> None:
                              "step": status.get("step"), "percent": updates.percent(st),
                              "version": status.get("version"), "installed": INSTALLED},
                             headers={"Cache-Control": "no-store"})
+
+    # --- the public diary (diary.py) ---------------------------------------------------
+
+    def diary_job(op: str, subject: str, **args) -> None:
+        queue.enqueue(db, diary.where(admin)["tenant"], diary.KIND, subject, {"op": op, **args})
+
+    @app.post("/admin/diary/site")
+    def ui_diary_site(target: str = Form(""), s=Depends(need_console)):
+        try:
+            at = diary.choose(admin, int(target) if target.isdigit() else None, s.email)
+        except diary.DiaryError as e:
+            return back(str(e), "diario", error=True)
+        return back(t("Il diario si pubblica su {domain}.", domain=at["domain"]) if at else t("Diario spento."), "diario")
+
+    @app.post("/admin/diary/prepare")
+    def ui_diary_prepare(version: str = Form(...), s=Depends(need_console)):
+        version = version.strip().removeprefix("v")
+        if not updates.VERSION.match(version):
+            return back(t("Versione non valida: {version}", version=version[:20]), "diario", error=True)
+        if diary.where(admin) is None:
+            return back(t("Scegli prima il sito del diario."), "diario", error=True)
+        diary_job("prepare", f"diary {version}", version=version, force=True)
+        return back(t("Bozza in preparazione: ricarica la pagina tra un minuto."), "diario")
+
+    @app.post("/admin/diary/{eid}")
+    async def ui_diary_save(request: Request, eid: int, s=Depends(need_console)):
+        try:
+            diary.save(admin, eid, dict(await request.form()))
+        except diary.DiaryError as e:
+            return back(str(e), "diario", error=True)
+        return back(t("Bozza salvata."), "diario")
+
+    @app.post("/admin/diary/{eid}/approve")
+    def ui_diary_approve(eid: int, s=Depends(need_console)):
+        try:
+            diary.approve(db, admin, eid, s.email)
+        except diary.DiaryError as e:
+            return back(str(e), "diario", error=True)
+        diary_job("publish", f"diary entry {eid}", entry=eid)
+        return back(t("Approvata: va sul sito appena passano i suoi controlli."), "diario")
+
+    @app.post("/admin/diary/{eid}/discard")
+    def ui_diary_discard(eid: int, s=Depends(need_console)):
+        return back(t("Voce scartata.") if diary.discard(admin, eid, s.email) else t("Questa voce è già stata decisa."), "diario")
+
+    @app.post("/admin/diary/{eid}/channels")
+    def ui_diary_channels(eid: int, s=Depends(need_console)):
+        if diary.where(admin) is None:
+            return back(t("Scegli prima il sito del diario."), "diario", error=True)
+        diary_job("channels", f"diary channels {eid}", entry=eid)
+        return back(t("Testi in preparazione: ricarica la pagina tra un minuto."), "diario")
 
     @app.post("/admin/backups/settings")
     def ui_backups_settings(enabled: str = Form(""), frequency: str = Form("daily"), time: str = Form("03:30"),

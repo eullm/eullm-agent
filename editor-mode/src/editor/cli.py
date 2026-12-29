@@ -303,7 +303,7 @@ def cmd_worker(a):
     import logging
     os.environ.setdefault("EDITOR_STATEMENT_TIMEOUT", str(WORKER_STATEMENT_TIMEOUT))
 
-    from . import accounts, billing, credits, gateway, queue, updates, weekly
+    from . import accounts, billing, credits, diary, gateway, queue, updates, weekly
     from .runtime import admin_database, database, handlers, settings
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     db = database()
@@ -318,6 +318,10 @@ def cmd_worker(a):
         billing.sync_refunds(admin_database(), gateway.from_settings(st))
         billing.sync_renewals(admin_database(), gateway.from_settings(st))
         weekly.run(db, admin_database(), st)
+        try:
+            diary.hourly(db, admin_database())
+        except Exception:
+            logging.getLogger(__name__).exception("the diary's round failed")
         from importlib import metadata
         updates.check(updates.folder(st.updates_dir), installed=metadata.version("eullm-editor-mode"),
                       iid=updates.this_install())

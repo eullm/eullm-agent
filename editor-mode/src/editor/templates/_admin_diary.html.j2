@@ -1,0 +1,81 @@
+{# Console › Diario: the entries of the public diary prepared from each version (diary.py). #}
+{% set d = diary %}
+<header class="page-head">
+  <div class="ph-text">
+    <h1>{{ _('Diario pubblico') }}</h1>
+    <p class="ph-sub">{{ _('Dopo ogni versione che cambia il lavoro sugli articoli, Redazia prepara la bozza di una voce del diario, in italiano e in inglese. La rileggi, la correggi e la approvi: senza il tuo sì non esce niente.') }}</p>
+  </div>
+</header>
+{% if d.error %}<p class="error" role="alert">{{ _('Ultima bozza non preparata: {error}', error=d.error) }}</p>{% endif %}
+
+<section class="card pad" id="diario" aria-labelledby="h-dsite">
+  <h2 id="h-dsite">{{ _('Dove si pubblica') }}</h2>
+  {% if d.choices %}
+  <form method="post" action="/admin/diary/site" class="form-grid">
+    <label class="field">{{ _('Sito del diario') }}<select name="target"><option value="">{{ _('Nessuno: diario spento') }}</option>{% for c in d.choices %}<option value="{{ c.id }}" {% if d.at and d.at.target == c.id %}selected{% endif %}>{{ c.domain }} · {{ c.name }} ({{ (c.config or {}).repo }})</option>{% endfor %}</select></label>
+    <div><button class="btn" type="submit">{{ _('Salva') }}</button></div>
+  </form>
+  <p class="hint">{{ _('La voce approvata entra nel repository del sito come un articolo: richiesta di unione, controlli del sito, pubblicazione. I conteggi mostrati sono solo quelli di questo sito.') }}</p>
+  {% else %}<p class="hint">{{ _('Serve un sito con una destinazione GitHub.') }}</p>{% endif %}
+  {% if d.at %}
+  <form method="post" action="/admin/diary/prepare" class="form-grid">
+    <label class="field">{{ _('Prepara adesso la bozza della versione') }}<input name="version" value="{{ d.installed }}" required pattern="\d+\.\d+\.\d+"></label>
+    <div><button class="btn" type="submit">{{ _('Prepara la bozza') }}</button></div>
+  </form>
+  {% endif %}
+</section>
+
+{% for x in d.entries %}{% set e = x.entry %}
+<section class="card" id="d-{{ x.id }}" aria-labelledby="h-d{{ x.id }}">
+  <div class="card-head"><h2 id="h-d{{ x.id }}">{{ (e.title or {}).it or x.slug }}</h2>
+    <span class="row"><span class="chip {{ {'draft': 'amber', 'approved': 'blue', 'published': 'green'}[x.state] }}">{{ _(d.states[x.state]) }}</span><span class="chip">{{ _(d.statuses.get(e.status, e.status)) }}</span><span class="hint num">{{ x.version }}</span></span></div>
+  <div class="pad">
+    {% if x.error %}<p class="error">{{ x.error }}</p>{% endif %}
+    {% for p in x.problems or [] %}<p class="notice">{{ p }}</p>{% endfor %}
+    <div class="cols">
+      {% for l, label in [('it', 'Italiano'), ('en', 'English')] %}
+      <div style="flex: 1 1 320px; min-width: 0;"><h3>{{ label }}: {{ (e.title or {})[l] }}</h3>
+        <dl class="prop">{% for k, name in d.fields.items() %}{% if k != 'title' and (e[k] or {})[l] %}<dt>{{ _(name) }}</dt><dd>{{ e[k][l] }}</dd>{% endif %}{% endfor %}</dl></div>
+      {% endfor %}
+    </div>
+    {% if x.around %}
+    <details class="mini"><summary>{{ _('I conteggi del sito prima e dopo la versione') }}</summary>
+      <table class="tbl"><thead><tr><th></th><th class="num">{{ _('{n} giorni prima', n=x.around.days_before) }}</th><th class="num">{{ _('{n} giorni dopo', n=x.around.days_after) }}</th></tr></thead>
+      <tbody>{% for name, a, b in x.around.rows %}<tr><td>{{ _(name) }}</td><td class="num">{{ a if a is not none else '–' }}</td><td class="num">{{ b if b is not none else '–' }}</td></tr>{% endfor %}</tbody></table>
+      <p class="hint">{{ _('Un numero che cambia dopo una versione non prova da solo che la causa sia la versione: anche le notizie di quei giorni erano diverse.') }}</p></details>
+    {% endif %}
+    {% if x.state != 'approved' %}
+    <details class="mini"><summary>{{ _('Correggi') }}</summary>
+      <form method="post" action="/admin/diary/{{ x.id }}" class="form-grid">
+        <label class="field">{{ _('Stato') }}<select name="status">{% for k, name in d.statuses.items() %}<option value="{{ k }}" {% if e.status == k %}selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
+        <label class="field">{{ _('Chi se n\'è accorto') }}<select name="origin">{% for k, name in d.origins.items() %}<option value="{{ k }}" {% if e.origin == k %}selected{% endif %}>{{ _(name) }}</option>{% endfor %}</select></label>
+        <label class="field">{{ _('Data') }}<input type="date" name="date" value="{{ e.date }}" required></label>
+        {% for k, name in d.fields.items() %}{% for l in ('it', 'en') %}
+        <label class="field" style="grid-column: 1 / -1;">{{ _(name) }} · {{ l|upper }}<textarea name="{{ k }}_{{ l }}" rows="{{ 1 if k == 'title' else 3 }}" lang="{{ l }}">{{ (e[k] or {})[l] }}</textarea></label>
+        {% endfor %}{% endfor %}
+        <div><button class="btn" type="submit">{{ _('Salva la bozza') }}</button></div>
+      </form></details>
+    {% endif %}
+    {% if x.state == 'draft' %}
+    <div class="row">
+      <form class="inline" method="post" action="/admin/diary/{{ x.id }}/approve"><button class="btn pri" type="submit" {% if x.problems %}disabled{% endif %}>{{ _('Approva e pubblica') }}</button></form>
+      <form class="inline" method="post" action="/admin/diary/{{ x.id }}/discard"><button class="btn" type="submit">{{ _('Scarta') }}</button></form>
+    </div>
+    {% elif x.state == 'approved' %}<p class="hint"><span class="spin" aria-hidden="true"></span> {{ _('In pubblicazione: finiti i controlli del sito, la voce è online. Ricarica la pagina tra qualche minuto.') }}</p>
+    {% else %}
+    <form class="inline" method="post" action="/admin/diary/{{ x.id }}/channels"><button class="btn" type="submit">{{ _('Prepara i testi per gli altri canali') if not x.channels else _('Riscrivi i testi per gli altri canali') }}</button></form>
+    {% if x.channels %}
+    <p class="hint">{{ _('Da copiare e pubblicare tu: Redazia non pubblica niente su questi canali.') }}</p>
+    {% for k, name in d.channels.items() %}{% if x.channels[k] %}<details class="mini"><summary>{{ name }}</summary><textarea rows="8" readonly style="width: 100%;" onclick="this.select()" aria-label="{{ name }}">{{ x.channels[k] }}</textarea></details>{% endif %}{% endfor %}
+    {% endif %}{% endif %}
+  </div>
+</section>
+{% else %}
+{% if d.at %}<section class="card pad"><p>{{ _('Nessuna bozza. Arriva da sola quando il server passa a una versione che cambia il lavoro sugli articoli.') }}</p></section>{% endif %}
+{% endfor %}
+
+{% if d.quiet %}
+<section class="card pad"><h2>{{ _('Versioni senza voce') }}</h2>
+  {% for x in d.quiet %}<div class="list-row"><span class="num">{{ x.version }}</span><span class="hint">{{ x.note if x.state == 'skipped' else _('Scartata: {title}', title=(x.entry.title or {}).it or x.slug) }}</span></div>{% endfor %}
+</section>
+{% endif %}

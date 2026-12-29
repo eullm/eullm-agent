@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select, text
 
-from . import briefing, images, jobs, models as m, news_base, opportunity, proposals, readers, repo, line, rubrics, searchconsole, social, sources, tenant_data, trends
+from . import briefing, images, jobs, models as m, news_base, opportunity, proposals, quality, readers, repo, line, rubrics, searchconsole, social, sources, tenant_data, trends
 from .i18n import N_
 from .ingest import collect_archive
 from .progress import step as progress
@@ -151,6 +151,8 @@ class Runner:
             last_maintain, last_review = jobs.last_done(s, "maintain"), jobs.last_done(s, "review")
         # On SQLite the newsroom is its own archive: it reads its sources itself.
         own_archive = repo.archive_of(self.db, tenant) == tenant
+        with self.db.tenant(tenant) as s:
+            quality.begin(s, tenant, now)
         with self.http_factory() as client:
             if own_archive:
                 self.collect(tenant, client, now, done, failed, tz=tz)
@@ -159,8 +161,16 @@ class Runner:
                     repo.rescue_sources(s)
             if maintenance_due(local, last_maintain):
                 def maintain():
+                    # The day is closed in the register before anything old is deleted, and whatever
+                    # goes wrong here must not stop the maintenance.
+                    try:
+                        quality.seal(self.db, tenant, ZoneInfo(tz), now)
+                    except Exception:
+                        log.exception("register of %s not closed: tried again tomorrow", tenant)
                     sources.maintain(self.db, tenant, client, now=now, archive=own_archive)
                     tenant_data.prune(self.db, tenant, now=now)
+                    quality.prune(self.db, tenant, now)
+                    tenant_data.prune_opportunity(self.db, tenant, now)
                     with self.db.tenant(tenant) as s:
                         readers.prune(s, now)
                         images.lighten(s)
@@ -174,6 +184,7 @@ class Runner:
             self.rounds(tenant, now, tz, conf["briefing_hour"], done, failed)
             self.evening(tenant, now, tz, done, failed)
             self.first_line(tenant, now, tz, done)
+            self.refresh(tenant, now, done, failed)
             self.video_round(tenant, now, tz, conf["briefing_hour"], done)
             if review_due(local, last_review):
                 self.step(tenant, "review", done, failed, lambda: self.review(tenant, client))
@@ -275,6 +286,7 @@ class Runner:
                 def maintain():
                     sources.maintain_archive(self.db, archive, client, now)
                     tenant_data.prune(self.db, archive, now=now)
+                    quality.prune(self.db, archive, now)
                 self.step(archive, "maintain", done, failed, maintain)
 
     def retry_profiles(self, tenant: str, now: datetime) -> list[str]:
@@ -389,6 +401,23 @@ class Runner:
         for site_id in due:
             enqueue(self.db, tenant, "line", f"line {site_id}", {"site_id": site_id, "action": "review"})
             done.append("line")
+
+    def refresh(self, tenant: str, now: datetime, done: list[str], failed: list[str]) -> None:
+        """New facts on articles already online (refresh.py): a step only
+        for the sites with something to ask the model about."""
+        from . import refresh
+
+        core = self.core_for(tenant)
+        if core is None:
+            return
+        with self.db.tenant(tenant) as s:
+            # A newsroom that cannot write (trial over) is not told what to write.
+            if s.execute(select(m.tenants.c.proposals_only)).scalar() is not None:
+                return
+            due = [i for i in s.execute(select(m.sites.c.id)).scalars() if refresh.candidates(s, i, now)]
+        for site_id in due:
+            self.step(tenant, "refresh", done, failed,
+                      lambda site_id=site_id: refresh.look(self.db, tenant, site_id, core, now))
 
     def video_round(self, tenant: str, now: datetime, tz: str, briefing_hour: int, done: list[str]) -> None:
         """The morning's ideas of social videos of each site or channel that

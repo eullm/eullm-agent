@@ -488,6 +488,9 @@ def test_the_automatic_newsroom_fixes_or_discards_and_draws_only_what_passes(db,
     with db.tenant(tenant) as s:
         status = dict(s.execute(select(m.drafts.c.id, m.drafts.c.status).where(m.drafts.c.id.in_([did, new]))).all())
     assert status == {did: "rejected", new: "approved"}
+    # In the register: turned down once, written again once, one thing each.
+    assert [(k, r) for k, r, _ in facts(db, tenant, "draft_refused", "article_rewritten")] == [
+        ("draft_refused", "editor"), ("article_rewritten", "newsroom")]
     # Refused twice: discarded, no cover, nothing published, nobody asked.
     did2, _, _ = _written(db, tenant, prop)
     with respx.mock() as router:
@@ -694,6 +697,13 @@ def _long(db, tenant, prop):
         return drafts.write_draft(db, tenant, pid, core(), None)
 
 
+def facts(db, tenant, *kinds):
+    """What the register recorded (quality.py): kind, reason, detail."""
+    e = m.quality_events.c
+    with db.tenant(tenant) as s:
+        return s.execute(select(e.kind, e.reason, e.ref).where(e.kind.in_(kinds)).order_by(e.id)).all()
+
+
 def test_a_few_wrong_sentences_are_cut_not_paid_for_again(db, tenant, monkeypatch):
     """2026-11-04: seven of eight articles of a day discarded after they were
     written, most for one sentence. The sentences the checks find wrong and
@@ -716,6 +726,8 @@ def test_a_few_wrong_sentences_are_cut_not_paid_for_again(db, tenant, monkeypatc
         d = s.execute(select(m.drafts).where(m.drafts.c.id == did)).one()
     assert d.status == "approved" and "4217" not in d.body_md and "Cosa è confermato" not in d.body_md
     assert "I lavori sono finiti." in d.body_md  # the sentences under that heading stay
+    (_, reason, ref), = facts(db, tenant, "sentence")
+    assert reason == "numbers" and "4217" in ref["before"] and ref["after"] is None
 
     # The editor-in-chief: publishable without one sentence.
     did2 = _long(db, tenant, prop)
@@ -724,6 +736,8 @@ def test_a_few_wrong_sentences_are_cut_not_paid_for_again(db, tenant, monkeypatc
         router.post(CORE).mock(return_value=cutting)
         out = ap.finish(db, tenant, did2, core(), sent.append, rewrite=lambda *a: rewrites.append(a))
     assert out["approved"] and not rewrites
+    assert ("editor", "Le scuole hanno la fibra.") in {(r, x["before"]) for _, r, x in facts(db, tenant, "sentence")}
+    assert not facts(db, tenant, "draft_refused")
     with db.tenant(tenant) as s:
         body = s.execute(select(m.drafts.c.body_md).where(m.drafts.c.id == did2)).scalar()
         assert "Le scuole hanno la fibra" not in body and "I quartieri sono collegati." in body
@@ -817,6 +831,8 @@ def test_reasons_that_can_be_fixed_are_fixed_not_thrown_away(db, tenant, monkeyp
     with db.tenant(tenant) as s:
         d = s.execute(select(m.drafts).where(m.drafts.c.id == did)).one()
     assert d.status == "approved" and "quasi completa" in d.body_md and d.subtitle == "La rete è quasi completa"
+    assert ("La rete in fibra è completa.", "La rete in fibra è quasi completa.") in {
+        (x["before"], x["after"]) for _, _, x in facts(db, tenant, "sentence")}
 
     # A "correction" with a sentence of its own is a rewrite: refused, the article is written again.
     did2 = _long(db, tenant, prop)

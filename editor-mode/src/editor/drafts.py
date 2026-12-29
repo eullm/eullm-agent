@@ -26,7 +26,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from . import models as m
-from . import credits, quotas, repo, seo, style, usage
+from . import credits, quality, quotas, repo, seo, style, usage
 from .text import copied_title, humanize
 from .core_client import CoreClient, CoreError
 from .evergreen import is_evergreen
@@ -40,6 +40,7 @@ from .text import item_terms, tokens
 log = logging.getLogger(__name__)
 
 MAX_CONTENT = 20_000
+AUTO_NEWSROOM = "redazione automatica"  # autopilot.AUTO: who decides when nobody does
 RELATED = 8  # other outlets' reports of the same event
 # An article tells one event. Another item is about the same event when it
 # shares at least half of the content words of the main news title (and at
@@ -249,6 +250,9 @@ def reword(db, tenant_id: str, draft_id: int, core: CoreClient, purpose: str = "
             texts[c["ordinal"]] = new
     if texts:
         edit(db, tenant_id, draft_id, d.title, d.subtitle or "", texts)
+        with db.tenant(tenant_id) as s:
+            quality.sentences(s, tenant_id, d, [(c["text"], texts[c["ordinal"]], "copied" if c["ordinal"] in copied else "stock")
+                                                for c in stored if c["ordinal"] in texts])
     return len(texts)
 
 
@@ -1302,6 +1306,13 @@ def write_draft(db, tenant_id: str, proposal_id: int, core: CoreClient, client: 
             s.execute(insert(m.draft_claim_sources).values(
                 [{"tenant_id": tenant_id, "claim_id": cid, "item_id": i} for i in c.sources]))
         s.execute(update(m.proposals).where(m.proposals.c.id == proposal_id).values(status="drafted"))
+        used = {i for c in article.claims for i in c.sources}
+        for i in documents:
+            if i in sources:
+                ref = {"title": sources[i].title, "url": sources[i].url, "draft_id": did, "why": article.title}
+                quality.record(s, tenant_id, prop.site_id, "document", f"item:{i}", None, ref)
+                if i in used:
+                    quality.record(s, tenant_id, prop.site_id, "document_cited", f"item:{i}", None, ref)
     if menu:  # the new recipes of the menu, each a draft of its own, then their links in the menu
         article.menu = menus.write_courses(db, tenant_id, did, prop, article.menu, lambda pid: write_draft(
             db, tenant_id, pid, core, client, pay=pay, purpose=purpose))
@@ -1317,9 +1328,11 @@ def write_draft(db, tenant_id: str, proposal_id: int, core: CoreClient, client: 
 
 def decide(db, tenant_id: str, draft_id: int, approve: bool, by: str) -> bool:
     with db.tenant(tenant_id) as s:
-        row = s.execute(select(m.drafts.c.status).where(m.drafts.c.id == draft_id)).first()
+        row = s.execute(select(m.drafts).where(m.drafts.c.id == draft_id)).first()
         if row is None or row.status in ("approved", "rejected"):
             return False
+        if not approve and by != AUTO_NEWSROOM:  # the automatic newsroom's own refusals: autopilot.finish
+            quality.refused(s, tenant_id, row, "person", by)
         s.execute(update(m.drafts).where(m.drafts.c.id == draft_id).values(
             status="approved" if approve else "rejected", decided_by=by, decided_at=datetime.now(UTC)))
         if approve:  # its view's positions become the newsroom's (line.py)
