@@ -168,6 +168,9 @@ EVENING_RULES = [r for r in RULES if not r.startswith(("joins separate", "does n
     "ends on a new story or on a general formula instead of the answer, a consequence or the precise fact still to "
     "come",
     "recalls something the site wrote before without citing the earlier article that wrote it",
+    # "Non riguarda i sistemi operativi in uso", said of a study on rain on 2026-12-29: no article said it.
+    "says that a study, a measure, a company or a decision does not cover, compare, include or claim something, when "
+    "no article says so, even if the director's plan does (cut that sentence or that clause)",
     # The previews of 2026-12-26 ("AI weighs little in the numbers") and of the 24th ("two purchases in two days").
     "concludes how much something weighs, grows or works when no article gives a measure of it, or counts cases, "
     "days or purchases in a way that a fact or a date in the articles contradicts",
@@ -1227,7 +1230,7 @@ def correct(db, tenant_id: str, d, problems: list[str], core: CoreClient) -> boo
     return True
 
 
-def _excerpts(db, tenant_id: str, draft_id: int) -> list[str]:
+def _excerpts(db, tenant_id: str, draft_id: int, whole: bool = False) -> list[str]:
     """What the cited sources say, in the order of their notes, so the
     editor-in-chief checks the article against them and not against itself."""
     cs, c, si = m.draft_claim_sources.c, m.draft_claims.c, m.source_items.c
@@ -1237,8 +1240,10 @@ def _excerpts(db, tenant_id: str, draft_id: int) -> list[str]:
                          .where(si.id.in_(select(cs.item_id).join(m.draft_claims, c.id == cs.claim_id)
                                           .where(c.draft_id == draft_id)))).all()
     out = ["Cited sources (title, date and what was read of each):"]
+    # The evening's articles are read whole: their limits are at the end.
+    limit = EXCERPT * 2 if whole else EXCERPT
     for r in rows:
-        text = " ".join(f"{r.summary or ''} {r.content or ''}".split())[:EXCERPT]
+        text = " ".join(f"{r.summary or ''} {r.content or ''}".split())[:limit]
         date = r.published_at.date().isoformat() if r.published_at else "undated"
         kind = "ORIGINAL DOCUMENT, " if r.feed == drafts.DOCUMENTS_SOURCE else ""
         out.append(f"- {r.title} ({kind}{date}): {text or 'only the title was read'}")
@@ -1296,7 +1301,7 @@ def editor_check(db, tenant_id: str, d, body: dict, core: CoreClient, evening: b
     prompt = "\n".join(lines + [f"Language: {d.language}", f"Reasons in: {reasons_language(db, tenant_id, d)}",
                                f"Date of publication: {datetime.now(UTC).date().isoformat()}",
                                *([ONE_OUTLET] if one_outlet else []),
-                               "Article:", d.body_md[:14000], *heads, *_excerpts(db, tenant_id, d.id),
+                               "Article:", d.body_md[:14000], *heads, *_excerpts(db, tenant_id, d.id, whole=evening),
                                *(["The site's articles of the last two days:", *(f"- {x}" for x in recent)]
                                  if recent else [])])
     system = EVENING_CHECK_SYSTEM if evening else THEMED_CHECK_SYSTEM if themed(db, tenant_id, d) else CHECK_SYSTEM

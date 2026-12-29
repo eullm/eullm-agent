@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.42.1
+
+### Changed
+
+- **Il Punto della Sera è un'analisi solo se collega almeno due articoli**, di
+  oggi o dell'archivio. Il 29 dicembre, con una notizia sola, ripeteva le
+  conclusioni dell'articolo del mattino. Se il secondo articolo non c'è
+  davvero, esce una rassegna dichiarata con le notizie che contano. Il secondo
+  articolo deve anche essere usato nel testo, non solo scelto. Il numero è
+  `PARTS` in `evening_plan.py`.
+
+### Fixed
+
+- **Limiti inventati**: "lo studio non riguarda i sistemi in uso" non era in
+  nessun articolo. Direttore e caporedattore AI non possono più dire che
+  qualcosa resta fuori se nessun articolo lo dice. Il piano del direttore non
+  vale come fonte, e il caporedattore legge più testo degli articoli citati:
+  i limiti stanno in fondo.
+
 ## 0.42.0
 
 ### Added

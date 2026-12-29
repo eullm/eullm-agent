@@ -7,8 +7,10 @@ same drift on the 21st, 24th and 26th). Now the director first decides,
 apart from the writing: the question, a provisional answer, and for each
 story what the answer loses without it. A story that takes nothing away is
 not given to the writer at all, and is only linked after the text
-(evening.others). One story can be enough; when none allows an answer of
-its own, the piece is a declared roundup.
+(evening.others). An analysis connects at least two articles (PARTS), of
+today or of the archive: on 29 December 2026 one story alone said again what
+its own article had said in the morning. Otherwise the piece is a declared
+roundup.
 
 The plan reads the day's articles whole, the newsroom's view included, and
 a few earlier articles of the same site: those where it took a position and
@@ -35,6 +37,8 @@ SIMILAR = 3  # earlier articles offered for each article of the day
 ARCHIVE = 12  # earlier articles offered for their subject
 POSITIONS = 20  # positions offered, with their article
 COMMON = 0.08  # a word in more of the site's titles than this says little (seo.COMMON)
+PARTS = 2  # articles an analysis connects, of today or earlier; with fewer the evening is a roundup. 1: one is enough
+ROUNDUP_STORIES = 4  # stories of a roundup the director did not choose
 LIMITS = 6  # limits kept, and facts against the answer
 READ = 6000  # characters of each article of the day
 READ_ALL = 150_000  # of all of them
@@ -123,12 +127,16 @@ SYSTEM = (
     "company, \"both are about AI\", \"both are about computing power\" or being talked about are not reasons. Two "
     "different events may stay together when comparing them explains something precise; say what differs. Judge a "
     "proposal, a product or a study on what its author says it is for: never pair it with an event it does not claim "
-    "to address to find it wanting. One "
-    "article alone is often the best choice: never add a story to fill the piece or to cover the day. The "
+    "to address to find it wanting. An "
+    "analysis connects at least two articles, of today or earlier: look among the earlier ones too, for what the news "
+    "changes in a story the site has followed. Never add a story to reach two, to fill the piece or to cover the day: "
+    "without a real second one the evening is a roundup. The "
     "order in which the articles are listed means nothing. "
     "Then read the chosen articles again, whole, against your answer: \"against\" lists the facts in them, and in the "
     "earlier articles given, that contradict it, narrow it or do not fit it (a fourth case when you count three, an "
     "earlier purchase when you speak of two). Correct the answer until it stands with them. "
+    "Every limit too is something the articles say: never write that a study, a measure or a decision leaves something "
+    "out unless an article says it does. "
     "(3) Say what the piece adds to what readers already have. Some articles end with the newsroom's view: "
     "the piece must not say it again; it needs a new consequence, a comparison, an objection or a change of "
     "mind. Sorting what one article says into known and unknown adds nothing: if that is all you could do with a "
@@ -143,7 +151,7 @@ SYSTEM = (
     "something tonight: it is confirmed, made more precise, contradicted. A position of the newsroom is an "
     "opinion: repeating it proves nothing. That something \"must be verifiable\" is not by itself an answer. "
     "(6) If no story allows an answer of the newsroom's own that its facts can bear, do not force one: the "
-    "format is \"roundup\", the question and the answer are null, and the choices are the few stories of today "
+    "format is \"roundup\", the question and the answer are null, and the choices are the three to five stories of today "
     "that matter most, each on its own. "
     "Write every text in the site's language. Reply with JSON only: "
     '{"format": "analysis"|"roundup", '
@@ -166,7 +174,7 @@ def _text(value, limit: int = 400) -> str:
 
 
 def validator(today: set[int], earlier: set[int]):
-    sent_back = []
+    sent_back = set()  # reasons a plan was already refused for: each is asked for once, so the evening is never lost
 
     def check(v) -> dict:
         if not isinstance(v, dict) or v.get("format") not in (ANALYSIS, ROUNDUP):
@@ -207,11 +215,20 @@ def validator(today: set[int], earlier: set[int]):
             return out
         if sum(p["role"] == CENTRAL for p in picks) != 1:
             raise ValueError("exactly one pick is the central one")
+        if len(picks) < PARTS:
+            if "parts" not in sent_back:
+                sent_back.add("parts")
+                raise ValueError(f"an analysis connects at least {PARTS} articles, of today or earlier, each needed by "
+                                 "the answer. If none truly is, do not force one: the format is roundup, with the three "
+                                 "to five stories of today that matter most")
+            chosen = [p["id"] for p in picks] + sorted(today - {p["id"] for p in picks}, reverse=True)
+            return {**out, "format": ROUNDUP, "theme": "", "limits": [], "against": [], "new": "", "closing": "",
+                    "picks": [{"id": i, "role": None, "adds": ""} for i in chosen[:ROUNDUP_STORIES]]}
         out["question"], out["answer"] = _text(v.get("question"), 280), _text(v.get("answer"), 600)
         if len(out["question"]) < 10 or len(out["answer"]) < 10 or not out["theme"]:
             raise ValueError("an analysis needs its question, its answer and its theme (else the format is roundup)")
-        if PROOF.search(out["question"]) and not sent_back:  # once: some evening it may be the right one
-            sent_back.append(True)
+        if PROOF.search(out["question"]) and "proof" not in sent_back:  # some evening it may be the right one
+            sent_back.add("proof")
             raise ValueError("the question asks what is proven or documented, as every evening. Ask what the facts change "
                              "for someone, or choose another centre; keep it only if the news itself is a disputed proof")
         picks.sort(key=lambda p: p["role"] != CENTRAL)
@@ -266,7 +283,8 @@ def lines_for_check(plan: dict | None) -> list[str]:
     if plan.get("format") == ROUNDUP:
         return ["The piece is a declared roundup: separate stories, with no common thesis. Refuse any sentence that "
                 "ties them together."]
-    return [f"Question of the piece: {plan.get('question')}", f"Answer it argues: {plan.get('answer')}",
+    return ["The director's plan (notes for the piece, not a source: what only the plan says has no source):",
+            f"Question of the piece: {plan.get('question')}", f"Answer it argues: {plan.get('answer')}",
             *(["Facts of the articles that do not fit the answer, which the text must not hide:",
                *(f"- {x}" for x in plan["against"])] if plan.get("against") else []),
             *(["Limits the text, the title and the subtitle must keep:", *(f"- {x}" for x in plan["limits"])]

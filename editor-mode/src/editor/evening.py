@@ -241,6 +241,7 @@ _CRAFT = (
     "only for the one or two that change the answer. The piece is about the event, never an audit of who confirmed "
     "it. Count and say \"only\", \"the first\", \"two in two days\" only after checking it against the whole article and "
     "its dates; add no detail to how things went (who came first, who from outside helped) that is not there; never say that an act worked or limited the damage unless an article does. "
+    "Never say what a study, a measure or a decision does not cover, compare or claim unless the article says so. "
     "Never write about sources in general (\"the available sources\") nor about your own reading (\"this is a "
     "reading, not a fact\"): a careful verb is enough. "
     "Tone: analytical, for people who decide, in the manner of Il Sole 24 Ore or The Economist, in the site's "
@@ -283,7 +284,7 @@ SYSTEM = (
     "articles nor close to it; it is one clause of at most 90 characters; the subtitle is one analytical sentence. Title, subtitle and search fields speak only "
     "of the piece's subject, state no more than the text does, and do not put side by side stories whose "
     "relation the text explains. "
-    "Length follows the reasoning: usually 350 to 900 words, less when one story is enough; never pad. The first "
+    "Length follows the reasoning: usually 350 to 900 words; never pad. The first "
     "section has no heading; add others only where the reasoning turns. " + _JSON
 )
 ROUNDUP_SYSTEM = (
@@ -528,7 +529,7 @@ def compose(core, day: Day, notes: str | None = None, previous: dict | None = No
     """The plan and the piece, by the model; nothing is stored."""
     step(N_("Il direttore AI legge i {n} articoli del giorno"), n=len(day.today))
     plan, _calls = core.chat_json(evening_plan.SYSTEM, evening_plan.prompt(day, notes, previous),
-                                  evening_plan.validator(set(day.today), set(day.earlier)), attempts=3)
+                                  evening_plan.validator(set(day.today), set(day.earlier)), attempts=4)
     known = day.today | day.earlier
     sources = {p["id"]: known[p["id"]] for p in plan["picks"]}
     analysis = plan["format"] == evening_plan.ANALYSIS
@@ -551,13 +552,16 @@ def compose(core, day: Day, notes: str | None = None, previous: dict | None = No
             problem = str(e)
         else:
             recalls, about = uncited_recalls(article, plan), own_reading(article)
-            if not article.flags and not recalls and not about:
+            cited = {i for c in article.claims for i in c.sources}
+            unused = [p for p in plan["picks"] if analysis and p["id"] not in cited]
+            if not article.flags and not recalls and not about and not unused:
                 break
             problem = "; ".join([drafts._problem(f, article, sources) for f in article.flags] + [
                 f"\"{x[:120]}\" recalls what the site wrote without citing an article marked PRECEDENT: cite it, or "
                 "take the recall out" for x in recalls] + [
                 f"\"{x[:160]}\" talks about the articles read: name who says or does not say it (the company, the "
-                "report, the outlet), or take the remark out" for x in about])
+                "report, the outlet), or take the remark out" for x in about] + [
+                f"article [{p['id']}] is never used, and the answer needs it: {p['adds']}" for p in unused])
         messages += [{"role": "assistant", "content": res.content},
                      {"role": "user", "content": f"Fix these problems and reply with the whole JSON again: {problem}"}]
     if article is None:

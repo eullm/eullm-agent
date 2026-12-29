@@ -327,17 +327,17 @@ def _ready(db, tenant, site_id, target=None, n=3):
 
 
 def _one_story(asked, *texts, **plan):
-    """The director chooses today's first article alone and writes `texts`."""
+    """The director chooses today's first two articles, and `texts` cite both."""
     def answer(request):
         msgs = json.loads(request.content)["messages"]
         asked.append(msgs)
         ids = [int(x) for x in re.findall(r"^\[(\d+)\]", msgs[1]["content"].split("rticles:\n")[-1], re.M)]
         if is_plan(msgs):
-            return plan_reply(msgs, [(ids[0], "central")], **plan)
+            return plan_reply(msgs, [(ids[0], "central"), (ids[1], "consequence")], **plan)
         lines = texts or ("A Bari la rete in fibra è completa.", "I lavori sono finiti.",
                           "Resta da sapere quante famiglie la useranno.")
         return chat(json.dumps({"sections": [{"heading": None, "claims": [
-            {"text": x, "sources": ids[:1]} for x in lines]}], "title": "Bari, la fibra c'è e ora serve usarla",
+            {"text": x, "sources": ids[:2]} for x in lines]}], "title": "Bari, la fibra c'è e ora serve usarla",
             "subtitle": "La rete è finita"}))
     return answer
 
@@ -350,10 +350,10 @@ def test_a_story_left_out_is_only_a_link_and_never_reaches_the_writer(db, tenant
     did = _write(db, tenant, site_id, _one_story(asked))
     d = _draft(db, tenant, did)
     assert "Notizia numero 1" in asked[1][-1]["content"]
-    assert "Notizia numero 2" not in asked[1][-1]["content"] and "Notizia numero 3" not in asked[1][-1]["content"]
+    assert "Notizia numero 2" in asked[1][-1]["content"] and "Notizia numero 3" not in asked[1][-1]["content"]
     text, links = d.body_md.split("## Le altre notizie di oggi")
-    assert "Notizia numero 2" not in text and text.rstrip().endswith("[^1]")
-    assert "- [Notizia numero 2 della giornata](https://blog.example/articoli/notizia-2)" in links
+    assert "Notizia numero 3" not in text and text.rstrip().endswith("[^1][^2]")
+    assert "- [Notizia numero 3 della giornata](https://blog.example/articoli/notizia-3)" in links
     assert "Notizia numero 1" not in links.split("## Fonti")[0]  # already told
     # A person's edit, or a cut, keeps the links.
     with db.tenant(tenant) as s:
@@ -363,7 +363,8 @@ def test_a_story_left_out_is_only_a_link_and_never_reaches_the_writer(db, tenant
     # The reasons are on the proposal, for the draft's page.
     with db.tenant(tenant) as s:
         plan = s.execute(select(m.proposals.c.basis).where(m.proposals.c.id == d.proposal_id)).scalar()["plan"]
-    assert [p["title"] for p in plan["picks"]] == ["Notizia numero 1 della giornata"]
+    assert [p["title"] for p in plan["picks"]] == [
+        "Notizia numero 1 della giornata", "Notizia numero 2 della giornata"]
     page = logged_in(db, tenant, "owner").get(f"/drafts/{did}").text
     assert "Perché queste notizie" in page and "Che cosa cambia per chi abita a Bari?" in page
 
@@ -411,6 +412,51 @@ def test_the_plan_is_checked():
         except ValueError:
             continue
         raise AssertionError(change)
+
+
+def test_one_story_alone_is_not_an_analysis(db, tenant, monkeypatch):
+    """29 December 2026: the piece said again what the morning's article had
+    said. Asked once for a second article, then the evening is a roundup."""
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    asked = []
+
+    def answer(request):
+        msgs = json.loads(request.content)["messages"]
+        if is_plan(msgs):
+            asked.append(msgs)
+            first = int(re.search(r"^\[(\d+)\]", msgs[1]["content"].split("Today's articles:")[1], re.M).group(1))
+            return plan_reply(msgs, [(first, "central")])
+        return _one_story([])(request)
+
+    d = _draft(db, tenant, _write(db, tenant, site_id, answer))
+    assert len(asked) == 2 and "connects at least 2 articles" in asked[1][-1]["content"]
+    assert d.title.startswith("Il Punto della Sera del ") and "Rassegna" in d.subtitle
+
+
+def test_the_second_article_of_the_plan_is_used(db, tenant, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", public_resolver)
+    site_id, _, _ = _day(db, tenant)
+    _ready(db, tenant, site_id)
+    asked = []
+
+    def answer(request):
+        msgs = json.loads(request.content)["messages"]
+        if is_plan(msgs):
+            return _one_story([])(request)
+        asked.append(msgs)
+        res = _one_story([])(request)
+        if len(asked) > 1:
+            return res
+        ids = [int(x) for x in re.findall(r"^\[(\d+)\]", msgs[1]["content"], re.M)]
+        return chat(json.dumps({"title": "Bari, la fibra c'è", "subtitle": "La rete è finita", "sections": [
+            {"heading": None, "claims": [{"text": x, "sources": ids[:1]} for x in (
+                "A Bari la rete in fibra è completa.", "I lavori sono finiti.", "La città ha la sua rete.")]}]}))
+
+    d = _draft(db, tenant, _write(db, tenant, site_id, answer))
+    assert len(asked) == 2 and "is never used, and the answer needs it" in asked[1][-1]["content"]
+    assert "[^2]" in d.body_md
 
 
 def _past(db, tenant, site_id, did, target, days):
@@ -582,7 +628,7 @@ def test_the_piece_is_about_the_event_and_not_about_what_was_read(db, tenant, mo
         asked.append(msgs)
         if is_plan(msgs):
             ids = [int(x) for x in re.findall(r"^\[(\d+)\]", msgs[1]["content"].split("Today's articles:")[1], re.M)]
-            return plan_reply(msgs, [(ids[0], "central")], question="Che cosa è documentato dei lavori a Bari?")
+            return plan_reply(msgs, [(ids[0], "central"), (ids[1], "consequence")], question="Che cosa è documentato dei lavori a Bari?")
         return (then if len(msgs) > 2 else first)(request)
 
     d = _draft(db, tenant, _write(db, tenant, site_id, answer))
@@ -615,7 +661,7 @@ def test_the_preview_of_a_past_evening_stores_nothing(db, tenant, monkeypatch):
         # An hour at which nothing was online yet.
         assert ev.preview(db, tenant, site_id, core(), datetime.now(UTC) - timedelta(days=2), "Europe/Rome") is None
     assert counts() == before
-    assert out["left_out"] == ["Notizia numero 2 della giornata", "Notizia numero 3 della giornata"]
+    assert out["left_out"] == ["Notizia numero 3 della giornata"]
     assert "Bari, la fibra c'è e ora serve usarla" in out["body"]
 
 
